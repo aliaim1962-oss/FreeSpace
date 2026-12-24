@@ -1,0 +1,152 @@
+import CryptoKit
+import Photos
+import UIKit
+import UniformTypeIdentifiers
+
+/// Вся работа с медиатекой. Функции не привязаны к главному потоку.
+enum PhotoLibrary {
+    struct Snapshot: Sendable {
+        var items: [MediaItem] = []
+        var digests: [String: String] = [:]
+        var hashes: [String: UInt64] = [:]
+    }
+
+    typealias Progress = @Sendable (_ step: String, _ fraction: Double) -> Void
+
+    // MARK: Проверка
+
+    static func scan(progress: @escaping Progress) async -> Snapshot {
+        var snapshot = Snapshot()
+
+        let options = PHFetchOptions()
+        options.includeAssetSourceTypes = [.typeUserLibrary]
+        let assets = PHAsset.fetchAssets(with: options)
+        let total = assets.count
+        snapshot.items.reserveCapacity(total)
+        for i in 0..<total {
+            if Task.isCancelled { return snapshot }
+            if i % 100 == 0 { progress("Читаю медиатеку: \(i) из \(total)", Double(i) / Double(max(total, 1))) }
+            autoreleasepool {
+                let asset = assets.object(at: i)
+                if asset.canPerform(.delete), let item = describe(asset) { snapshot.items.append(item) }
+            }
+        }
+
+        let candidates = MediaSorter.duplicateCandidates(snapshot.items).flatMap { $0 }
+        for (i, item) in candidates.enumerated() {
+            if Task.isCancelled { return snapshot }
+            progress("Сверяю копии: \(i) из \(candidates.count)", Double(i) / Double(candidates.count))
+            if let asset = asset(item.id) { snapshot.digests[item.id] = await digest(asset) }
+        }
+
+        let photos = MediaSorter.similarCandidates(snapshot.items)
+        for (i, item) in photos.enumerated() {
+            if Task.isCancelled { return snapshot }
+            if i % 20 == 0 { progress("Ищу похожие: \(i) из \(photos.count)", Double(i) / Double(photos.count)) }
+            autoreleasepool {
+                if let asset = asset(item.id) { snapshot.hashes[item.id] = perceptualHash(asset) }
+            }
+        }
+        return snapshot
+    }
+
+    static func asset(_ id: String) -> PHAsset? {
+        PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    }
+
+    private static func describe(_ asset: PHAsset) -> MediaItem? {
+        let kind: MediaItem.Kind
+        switch asset.mediaType {
+        case .image: kind = .photo
+        case .video: kind = .video
+        default: return nil
+        }
+        let resources = PHAssetResource.assetResources(for: asset)
+        let name = resources.first?.originalFilename.lowercased() ?? ""
+        return MediaItem(
+            id: asset.localIdentifier,
+            kind: kind,
+            createdAt: asset.creationDate,
+            pixelWidth: asset.pixelWidth,
+            pixelHeight: asset.pixelHeight,
+            duration: asset.duration,
+            bytes: resources.reduce(0) { $0 + size(of: $1) },
+            isFavorite: asset.isFavorite,
+            isEdited: resources.contains { $0.type == .adjustmentData },
+            isRaw: resources.contains { UTType($0.uniformTypeIdentifier)?.conforms(to: .rawImage) == true },
+            isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot),
+            isScreenRecording: kind == .video && (name.hasPrefix("rpreplay") || name.hasPrefix("screenrecording"))
+        )
+    }
+
+    /// В PhotoKit нет открытого свойства с размером, поэтому читаем его по имени.
+    /// Если свойство исчезнет, размер будет 0, то есть «неизвестен».
+    private static func size(of resource: PHAssetResource) -> Int64 {
+        guard resource.responds(to: NSSelectorFromString("fileSize")) else { return 0 }
+        return (resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0
+    }
+
+    private final class Hasher: @unchecked Sendable {
+        var sha = SHA256()
+    }
+
+    /// Контрольная сумма всех частей снимка. nil, если оригинал лежит только в iCloud.
+    private static func digest(_ asset: PHAsset) async -> String? {
+        let hasher = Hasher()
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = false
+        let resources = PHAssetResource.assetResources(for: asset).sorted { $0.type.rawValue < $1.type.rawValue }
+        guard !resources.isEmpty else { return nil }
+        for resource in resources {
+            let ok: Bool = await withCheckedContinuation { done in
+                PHAssetResourceManager.default().requestData(for: resource, options: options) { data in
+                    hasher.sha.update(data: data)
+                } completionHandler: { error in
+                    done.resume(returning: error == nil)
+                }
+            }
+            if !ok { return nil }
+        }
+        return hasher.sha.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func perceptualHash(_ asset: PHAsset) -> UInt64? {
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.deliveryMode = .fastFormat
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = false
+        var image: CGImage?
+        PHImageManager.default().requestImage(
+            for: asset, targetSize: CGSize(width: 64, height: 64), contentMode: .aspectFill, options: options
+        ) { result, _ in image = result?.cgImage }
+        guard let image else { return nil }
+
+        let w = PerceptualHash.width, h = PerceptualHash.height
+        var gray = [UInt8](repeating: 0, count: w * h)
+        let drawn = gray.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? PerceptualHash.make(gray: gray) : nil
+    }
+
+    // MARK: Удаление
+
+    /// Перед удалением iOS сама показывает окно подтверждения. Возвращает id, которых больше нет.
+    static func delete(_ ids: Set<String>) async throws -> Set<String> {
+        let result = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(result)
+        }
+        var left = Set<String>()
+        PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+            .enumerateObjects { asset, _, _ in left.insert(asset.localIdentifier) }
+        return ids.subtracting(left)
+    }
+}
