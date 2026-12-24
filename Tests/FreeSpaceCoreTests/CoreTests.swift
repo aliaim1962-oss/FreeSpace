@@ -124,6 +124,16 @@ final class MediaTests: XCTestCase {
         XCTAssertEqual(ScreenshotAdvisor.older(than: t0.addingTimeInterval(50), in: items).map(\.id), ["old"])
     }
 
+    func testMonthsNewestFirstAndUndatedLast() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        var undated = photo("undated"); undated.createdAt = nil
+        let day: TimeInterval = 86_400
+        let months = MediaMonth.split([photo("new", at: 40 * day), undated, photo("b", at: day), photo("a")], calendar: utc)
+        XCTAssertEqual(months.map { $0.items.map(\.id) }, [["new"], ["b", "a"], ["undated"]])
+        XCTAssertNil(months.last!.start)
+    }
+
     func testCategories() {
         var rec = MediaItem(id: "rec", kind: .video, bytes: 5); rec.isScreenRecording = true
         let big = MediaItem(id: "big", kind: .video, bytes: 300_000_000)

@@ -35,8 +35,8 @@ struct MediaGridView: View {
             }
         }
         .trashBar(cleaner)
-        .fullScreenCover(isPresented: $isSwiping) {
-            SwipeDeckView(cleaner: cleaner, title: category.title, queue: items.filter { !cleaner.isMarked($0.id) })
+        .fullScreenCover(isPresented: $isSwiping, onDismiss: cleaner.reviewIfWanted) {
+            SwipeDeckView(cleaner: cleaner, queue: items.filter { !cleaner.isMarked($0.id) })
         }
         .onDisappear { agePicked = nil }
     }

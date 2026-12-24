@@ -66,8 +66,65 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Понятно"].tap()
         XCTAssertFalse(button(containing: "Проверить: ").waitForExistence(timeout: 2))
 
+        swipeWholeLibrary()
+
         app.tabBars.buttons["Приложения"].tap()
         snap("11-apps")
+    }
+
+    /// Осталось 8 неразобранных: видео (самое новое), копия фото и 6 снимков симулятора.
+    private func swipeWholeLibrary() {
+        if !app.staticTexts["FreeSpace"].exists { back() }
+        app.swipeDown()
+        button(containing: "Осталось фото и видео: 8").tap()
+        XCTAssertTrue(app.buttons["Разобрать подряд"].waitForExistence(timeout: 10))
+        snap("12-swipe-hub")
+        app.buttons["Разобрать подряд"].tap()
+
+        XCTAssertTrue(app.staticTexts["1 из 8"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Пауза"].waitForExistence(timeout: 15), "Видео должно играть")
+        Thread.sleep(forTimeInterval: 1)
+        snap("13-swipe-video")
+        app.swipeLeft()
+
+        XCTAssertTrue(app.staticTexts["2 из 8"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        let card = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        card.doubleTap()
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("14-swipe-zoom")
+        app.swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.staticTexts["2 из 8"].exists, "Увеличенный снимок двигается, а не удаляется")
+        card.doubleTap()
+        Thread.sleep(forTimeInterval: 1)
+        app.pinch(withScale: 2, velocity: 2)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.staticTexts["2 из 8"].exists, "Щипок ничего не решает")
+        card.doubleTap()
+        Thread.sleep(forTimeInterval: 1)
+        app.swipeRight()
+        XCTAssertTrue(app.staticTexts["3 из 8"].waitForExistence(timeout: 10))
+
+        app.swipeLeft()
+        XCTAssertTrue(app.staticTexts["4 из 8"].waitForExistence(timeout: 10))
+        app.buttons["Отменить"].tap()
+        XCTAssertTrue(app.staticTexts["3 из 8"].waitForExistence(timeout: 10))
+
+        app.buttons["Закончить"].tap()
+        XCTAssertTrue(app.staticTexts["Разобрано 2 из 8"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 0.5)
+        snap("15-swipe-summary")
+        app.buttons["Проверить отмеченное"].tap()
+        let delete = button(containing: "Удалить 1,")
+        XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        snap("16-swipe-review")
+        delete.tap()
+        confirmSystemDelete()
+        XCTAssertTrue(app.staticTexts["Удалено: 1 объект"].waitForExistence(timeout: 30))
+        app.buttons["Понятно"].tap()
+        XCTAssertTrue(app.staticTexts["Осталось разобрать: 6"].waitForExistence(timeout: 10))
     }
 
     func testFiles() {

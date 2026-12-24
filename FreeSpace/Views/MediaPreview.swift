@@ -40,7 +40,7 @@ struct MediaPreview: View {
                 if let player {
                     VideoPlayer(player: player)
                 } else if let image {
-                    Image(uiImage: image).resizable().scaledToFit()
+                    ZoomableImage(image: image).ignoresSafeArea(edges: .bottom)
                 } else if failed {
                     ContentUnavailableView("Не удалось открыть", systemImage: "icloud.slash",
                                            description: Text("Возможно, оригинал в iCloud, а сети нет."))
@@ -73,7 +73,7 @@ struct MediaPreview: View {
             options.isNetworkAccessAllowed = true
             options.deliveryMode = .highQualityFormat
             PHImageManager.default().requestImage(
-                for: asset, targetSize: CGSize(width: 2000, height: 2000), contentMode: .aspectFit, options: options
+                for: asset, targetSize: CGSize(width: 3600, height: 3600), contentMode: .aspectFit, options: options
             ) { result, _ in
                 if let result { image = result } else { failed = true }
             }

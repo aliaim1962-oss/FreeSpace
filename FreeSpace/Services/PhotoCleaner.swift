@@ -32,11 +32,16 @@ final class PhotoCleaner {
     private(set) var pickProgress: Double?
     var pickMessage: String?
     var isReviewing = false
+    /// После разбора свайпами сразу открыть проверку отмеченного.
+    var wantsReview = false
     var outcome: CleanOutcome?
 
     /// Только то, по чему человек ещё не принял решение.
     private(set) var groups: [Category: [MediaGroup]] = [:]
     private(set) var items: [Category: [MediaItem]] = [:]
+
+    /// Вся медиатека без просмотренного и отмеченного, новые первыми.
+    private(set) var library: [MediaItem] = []
 
     private var allGroups: [Category: [MediaGroup]] = [:]
     private var allItems: [Category: [MediaItem]] = [:]
@@ -107,6 +112,7 @@ final class PhotoCleaner {
         }
         sort()
         review.marked.formUnion(MediaSorter.safeSelection(groups[.duplicates] ?? []))
+        refresh()
         save()
         state = .ready
     }
@@ -120,11 +126,13 @@ final class PhotoCleaner {
 
     func toggle(_ id: String) {
         if review.marked.remove(id) == nil { review.marked.insert(id) }
+        refresh()
         save()
     }
 
     func mark(_ ids: [String], _ on: Bool) {
         if on { review.marked.formUnion(ids) } else { review.marked.subtract(ids) }
+        refresh()
         save()
     }
 
@@ -209,6 +217,12 @@ final class PhotoCleaner {
         }
     }
 
+    func reviewIfWanted() {
+        guard wantsReview else { return }
+        wantsReview = false
+        isReviewing = true
+    }
+
     func cancelPick() { pickTask?.cancel() }
 
     // MARK: Удаление
@@ -253,6 +267,7 @@ final class PhotoCleaner {
     }
 
     private func sort() {
+        snapshot.items.sort { ($0.createdAt ?? .distantPast, $0.id) > ($1.createdAt ?? .distantPast, $1.id) }
         let media = snapshot.items
         byID = Dictionary(uniqueKeysWithValues: media.map { ($0.id, $0) })
         let duplicates = MediaSorter.duplicates(media, digests: snapshot.digests)
@@ -272,6 +287,7 @@ final class PhotoCleaner {
     private func refresh() {
         groups = allGroups.mapValues { review.pending($0) }
         items = allItems.mapValues { review.pending($0) }
+        library = review.pending(snapshot.items).filter { !review.marked.contains($0.id) }
     }
 
     private func save() {

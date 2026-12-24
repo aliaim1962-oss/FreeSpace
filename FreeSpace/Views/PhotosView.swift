@@ -121,6 +121,7 @@ struct PhotosView: View {
             }
             .panel()
         }
+        swipeCard
         CategoryCard(cleaner: cleaner, category: .similar, isWide: true)
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
             ForEach([PhotoCleaner.Category.duplicates, .screenshots, .recordings, .videos]) {
@@ -136,6 +137,27 @@ struct PhotosView: View {
         }
         Text("Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+    }
+
+    private var swipeCard: some View {
+        NavigationLink {
+            SwipeHubView(cleaner: cleaner)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "hand.draw.fill").font(.title)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Разобрать свайпами").font(.title3.bold())
+                    Text(cleaner.library.isEmpty ? "Всё разобрано" : "Осталось фото и видео: \(cleaner.library.count)")
+                        .font(.subheadline).opacity(0.8)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.headline)
+            }
+            .foregroundStyle(Theme.night)
+            .padding(18)
+            .background(Theme.main, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(CardPress())
     }
 
     private var settingsButton: some View {

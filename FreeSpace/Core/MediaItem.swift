@@ -21,6 +21,20 @@ struct MediaItem: Identifiable, Hashable, Sendable {
     var pixels: Int { pixelWidth * pixelHeight }
 }
 
+/// Снимки одного месяца, новые месяцы первыми.
+struct MediaMonth: Identifiable, Equatable, Sendable {
+    let start: Date?
+    let items: [MediaItem]
+    var id: Date { start ?? .distantPast }
+
+    /// Порядок снимков внутри месяца сохраняется.
+    static func split(_ items: [MediaItem], calendar: Calendar = .current) -> [MediaMonth] {
+        Dictionary(grouping: items) { item in item.createdAt.flatMap { calendar.dateInterval(of: .month, for: $0)?.start } }
+            .map { MediaMonth(start: $0.key, items: $0.value) }
+            .sorted { $0.id > $1.id }
+    }
+}
+
 struct MediaGroup: Identifiable, Hashable, Sendable {
     /// Первый элемент — тот, который приложение советует оставить.
     let items: [MediaItem]
