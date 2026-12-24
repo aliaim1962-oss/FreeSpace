@@ -48,10 +48,11 @@ final class PhotoCleaner {
         isLimited = status == .limited
         selection = []
 
-        let task = Task.detached(priority: .userInitiated) { [weak self] in
-            await PhotoLibrary.scan { step, fraction in
-                Task { @MainActor in self?.report(step, fraction) }
-            }
+        let progress: PhotoLibrary.Progress = { [weak self] step, fraction in
+            Task { @MainActor [weak self] in self?.report(step, fraction) }
+        }
+        let task = Task.detached(priority: .userInitiated) {
+            await PhotoLibrary.scan(progress: progress)
         }
         scanTask = task
         let result = await task.value
