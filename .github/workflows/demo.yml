@@ -53,7 +53,7 @@ jobs:
       - name: Съёмка
         run: |
           xcodebuild test -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" \
-            -only-testing:UITests/DemoShots -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO
+            -only-testing:UITests/DemoShots/test1Photos -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO
       - name: В выпуск demo
         if: always()
         env:

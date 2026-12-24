@@ -34,10 +34,12 @@ final class DemoShots: XCTestCase {
         pause(2); snap("11-swipe-hub")
         app.buttons["Разобрать подряд"].tap()
         pause(3); snap("12-swipe")
-        drag(by: 0.27, name: "13-swipe-keep")
+        drag(by: 0.215, name: "13-swipe-keep")
+        pause(1); app.buttons["Оставить"].tap()
         pause(2)
         if app.buttons["Пауза"].exists { snap("14-swipe-video"); app.buttons["Оставить"].tap(); pause(2) }
-        drag(by: -0.27, name: "15-swipe-delete")
+        drag(by: -0.215, name: "15-swipe-delete")
+        pause(1); app.buttons["Удалить"].tap()
         pause(2); snap("16-swipe-next")
         for _ in 0..<3 { app.buttons["Оставить"].tap(); pause(1.2) }
         app.buttons["Закончить"].tap()
