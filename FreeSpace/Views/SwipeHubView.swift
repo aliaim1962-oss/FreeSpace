@@ -32,9 +32,8 @@ struct SwipeHubView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Осталось разобрать: \(items.count)").font(.title3.bold())
-                        Text("Вправо оставить, влево удалить. Можно остановиться в любой момент, решения сохранятся.")
+                        Text("Вправо оставить, влево удалить. Решения сохраняются сразу.")
                             .font(.subheadline).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                         Button("Разобрать подряд") { deck = Deck(items: items) }.buttonStyle(MainButtonStyle())
                     }
                     .panel(padding: 20)
