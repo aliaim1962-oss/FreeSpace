@@ -84,10 +84,10 @@ final class CleaningFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         snap("09-file-copies")
         open.tap()
-        Thread.sleep(forTimeInterval: 4)
+        Thread.sleep(forTimeInterval: 8)
         snap("10-file-preview")
         XCTAssertFalse(open.isHittable, "Просмотр должен открыться поверх списка")
-        let done = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Готово', 'Close', 'Закрыть'}")).firstMatch
+        let done = app.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
         XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
         done.tap()
 

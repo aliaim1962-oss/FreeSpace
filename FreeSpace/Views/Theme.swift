@@ -117,7 +117,7 @@ struct StorageRing: View {
             Circle()
                 .trim(from: 0, to: max(0.01, scan ?? shown))
                 .stroke(AngularGradient(colors: [Theme.blue, Theme.aqua, Theme.mint], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360)),
+                                        startAngle: .degrees(-15), endAngle: .degrees(345)),
                         style: StrokeStyle(lineWidth: 20, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .shadow(color: Theme.aqua.opacity(0.45), radius: 14)

@@ -81,7 +81,7 @@ struct PhotosView: View {
 
     private var intro: some View {
         VStack(spacing: 16) {
-            Text("Найду лишнее, решать будете вы").font(.title2.bold()).multilineTextAlignment(.center)
+            Text("Найду лишнее, решаете вы").font(.title2.bold()).multilineTextAlignment(.center)
             Text("Копии, похожие снимки, скриншоты, записи экрана и большие видео. Всё проверяется на iPhone и никуда не отправляется.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button("Проверить медиатеку") { Task { await cleaner.scan() } }.buttonStyle(MainButtonStyle())
@@ -176,7 +176,7 @@ private struct CategoryCard: View {
                         fan(found, size: 58)
                         texts(found)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 152, alignment: .topLeading)
                 }
             }
             .panel()

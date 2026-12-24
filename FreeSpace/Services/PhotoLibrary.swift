@@ -48,6 +48,10 @@ enum PhotoLibrary {
                 if let asset = asset(item.id) { snapshot.hashes[item.id] = perceptualHash(asset) }
             }
         }
+        #if DEBUG
+        let report = snapshot.items.map { "\($0.createdAt?.description ?? "-") \($0.pixelWidth)x\($0.pixelHeight) \($0.bytes) hash=\(snapshot.hashes[$0.id].map { String($0, radix: 16) } ?? "-") shot=\($0.isScreenshot)" }
+        try? report.joined(separator: "\n").write(toFile: "/tmp/freespace-scan.txt", atomically: true, encoding: .utf8)
+        #endif
         return snapshot
     }
 
@@ -75,9 +79,18 @@ enum PhotoLibrary {
             isFavorite: asset.isFavorite,
             isEdited: resources.contains { $0.type == .adjustmentData },
             isRaw: resources.contains { UTType($0.uniformTypeIdentifier)?.conforms(to: .rawImage) == true },
-            isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot),
+            isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot) || isTestScreenshot(name),
             isScreenRecording: kind == .video && (name.hasPrefix("rpreplay") || name.hasPrefix("screenrecording"))
         )
+    }
+
+    /// На симуляторе настоящий скриншот в медиатеку не добавить, поэтому тест узнаёт его по имени.
+    private static func isTestScreenshot(_ name: String) -> Bool {
+        #if DEBUG
+        name.hasPrefix("uitest-screenshot")
+        #else
+        false
+        #endif
     }
 
     /// В PhotoKit нет открытого свойства с размером, поэтому читаем его по имени.
@@ -112,16 +125,8 @@ enum PhotoLibrary {
     }
 
     private static func perceptualHash(_ asset: PHAsset) -> UInt64? {
-        let options = PHImageRequestOptions()
-        options.isSynchronous = true
-        options.deliveryMode = .fastFormat
-        options.resizeMode = .fast
-        options.isNetworkAccessAllowed = false
-        var image: CGImage?
-        PHImageManager.default().requestImage(
-            for: asset, targetSize: CGSize(width: 64, height: 64), contentMode: .aspectFill, options: options
-        ) { result, _ in image = result?.cgImage }
-        guard let image else { return nil }
+        // Быстрой миниатюры может не быть, тогда берём обычную.
+        guard let image = smallImage(asset, .fastFormat) ?? smallImage(asset, .highQualityFormat) else { return nil }
 
         let w = PerceptualHash.width, h = PerceptualHash.height
         var gray = [UInt8](repeating: 0, count: w * h)
@@ -131,10 +136,26 @@ enum PhotoLibrary {
                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
             ) else { return false }
             context.interpolationQuality = .high
-            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            // UIImage.draw работает и тогда, когда у снимка нет готового CGImage.
+            UIGraphicsPushContext(context)
+            image.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+            UIGraphicsPopContext()
             return true
         }
         return drawn ? PerceptualHash.make(gray: gray) : nil
+    }
+
+    private static func smallImage(_ asset: PHAsset, _ mode: PHImageRequestOptionsDeliveryMode) -> UIImage? {
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.deliveryMode = mode
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = false
+        var image: UIImage?
+        PHImageManager.default().requestImage(
+            for: asset, targetSize: CGSize(width: 64, height: 64), contentMode: .aspectFill, options: options
+        ) { result, _ in image = result }
+        return image
     }
 
     // MARK: Скриншоты
