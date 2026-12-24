@@ -89,7 +89,7 @@ private struct SwipeDemo: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .fill(LinearGradient(colors: [Theme.violet, Theme.blue], startPoint: .top, endPoint: .bottom))
-                Image(systemName: "photo.fill").font(.system(size: 60)).foregroundStyle(.white.opacity(0.85))
+                Image(systemName: "photo.fill").font(.system(size: 60)).foregroundStyle(.white.opacity(step == .keep || step == .remove ? 0 : 0.85))
                 label("Оставить", Theme.mint).opacity(step == .keep ? 1 : 0)
                 label("Удалить", Theme.coral).opacity(step == .remove ? 1 : 0)
             }

@@ -105,7 +105,7 @@ final class PhotoCleaner {
         }
         // Шкала плавно доходит до 100% и только потом сменяется результатом.
         state = .scanning(stage: .similar, detail: "готово", fraction: 1)
-        try? await Task.sleep(for: .seconds(1.2))
+        try? await Task.sleep(for: .seconds(1.6))
         snapshot = result
         // При доступе к части снимков остальные не видны, но решения по ним терять нельзя.
         if isLimited {

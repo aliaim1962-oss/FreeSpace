@@ -65,7 +65,7 @@ struct RollingPercent: View, Animatable {
     }
 
     var body: some View {
-        Text("\(Int((min(1, max(0, value)) * 100).rounded(.down)))%").monospacedDigit()
+        Text("\(Int((min(1, max(0, value)) * 100).rounded()))%").monospacedDigit()
     }
 }
 

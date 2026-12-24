@@ -30,7 +30,7 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Проверить медиатеку"].tap()
         let allow = springboard.buttons["Allow Full Access"]
         if allow.waitForExistence(timeout: 15) { allow.tap() }
-        for i in 1...6 {
+        for i in 1...8 {
             snap("01-scan-\(i)")
             Thread.sleep(forTimeInterval: 0.15)
         }
