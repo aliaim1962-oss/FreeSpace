@@ -61,6 +61,12 @@ struct MediaGridView: View {
                         .background(Theme.amber.opacity(0.15), in: Capsule())
                 }
             }
+            if category == .videos {
+                NavigationLink { CompressListView(cleaner: cleaner) } label: {
+                    Label("Сжать вместо удаления", systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+                .buttonStyle(SoftButtonStyle(tint: Theme.mint))
+            }
             if let agePicked { Text(agePicked).font(.footnote).foregroundStyle(.secondary) }
         }
         .panel()

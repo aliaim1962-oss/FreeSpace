@@ -148,6 +148,59 @@ final class MediaTests: XCTestCase {
         XCTAssertEqual(ScanStage.compare.overall(5, of: 0), ScanStage.compare.overall(0, of: 10))
     }
 
+    func video(_ w: Int, _ h: Int, mbps: Double, seconds: Double = 60) -> MediaItem {
+        var item = MediaItem(id: "v", kind: .video, pixelWidth: w, pixelHeight: h, duration: seconds,
+                             bytes: Int64(mbps * 1_000_000 * seconds / 8))
+        item.canCompress = true
+        return item
+    }
+
+    func testCompressionIsOfferedOnlyWhenWorthIt() {
+        let min: Int64 = 20_000_000
+        // 4K H.264 с iPhone: выигрыш большой, а в 1080p ещё больше.
+        let old4K = video(3840, 2160, mbps: 47)
+        XCTAssertGreaterThan(VideoPlan.light.saving(for: old4K, minBytes: min)!, old4K.bytes / 2)
+        XCTAssertGreaterThan(VideoPlan.strong.saving(for: old4K, minBytes: min)!, VideoPlan.light.saving(for: old4K, minBytes: min)!)
+        // Видео из мессенджера уже сжато.
+        XCTAssertNil(VideoPlan.light.saving(for: video(1280, 720, mbps: 1.5), minBytes: min))
+        XCTAssertNil(VideoPlan.strong.saving(for: video(1280, 720, mbps: 1.5), minBytes: min))
+        // Короткое видео экономит слишком мало.
+        XCTAssertNil(VideoPlan.light.saving(for: video(3840, 2160, mbps: 47, seconds: 2), minBytes: min))
+        var slow = old4K; slow.canCompress = false
+        XCTAssertNil(VideoPlan.light.saving(for: slow, minBytes: min))
+        XCTAssertNil(VideoPlan.light.saving(for: video(3840, 2160, mbps: 47, seconds: 0), minBytes: min))
+    }
+
+    func testCompressedVideoIsNotOfferedAgain() {
+        for plan in VideoPlan.allCases {
+            let size = plan.outputSize(width: 3840, height: 2160)
+            let bytes = plan.estimatedBytes(width: 3840, height: 2160, fps: 30, duration: 600)
+            var done = video(size.width, size.height, mbps: 1, seconds: 600); done.bytes = bytes
+            XCTAssertNil(plan.saving(for: done, minBytes: 0))
+        }
+    }
+
+    func testOutputSize() {
+        func size(_ plan: VideoPlan, _ w: Int, _ h: Int) -> [Int] {
+            let s = plan.outputSize(width: w, height: h); return [s.width, s.height]
+        }
+        XCTAssertEqual(size(.light, 3840, 2160), [3840, 2160])
+        XCTAssertEqual(size(.strong, 3840, 2160), [1920, 1080])
+        XCTAssertEqual(size(.strong, 2160, 3840), [1080, 1920])
+        XCTAssertEqual(size(.strong, 1280, 720), [1280, 720])
+        XCTAssertEqual(size(.strong, 1920, 1440), [1440, 1080])
+        XCTAssertEqual(size(.light, 1081, 607), [1082, 608].map { $0 - $0 % 2 })
+    }
+
+    func testDecisionsOfPreviousVersionAreKept() throws {
+        let old = Data(#"{"marked":["a"],"decided":["a","b"],"notes":{"c":"Билет"}}"#.utf8)
+        let state = try JSONDecoder().decode(ReviewState.self, from: old)
+        XCTAssertEqual(state.marked, ["a"])
+        XCTAssertEqual(state.decided, ["a", "b"])
+        XCTAssertEqual(state.notes, ["c": "Билет"])
+        XCTAssertTrue(state.keptOriginals.isEmpty)
+    }
+
     func testCategories() {
         var rec = MediaItem(id: "rec", kind: .video, bytes: 5); rec.isScreenRecording = true
         let big = MediaItem(id: "big", kind: .video, bytes: 300_000_000)

@@ -172,6 +172,8 @@ struct PhotosView: View {
                 CategoryCard(cleaner: cleaner, category: $0)
             }
         }
+        heading("Освободить, не удаляя")
+        compressCard
         HStack {
             Button("Проверить заново") { Task { await cleaner.scan() } }.buttonStyle(SoftButtonStyle())
             if cleaner.hasReviewed {
@@ -186,6 +188,31 @@ struct PhotosView: View {
     private func heading(_ text: String) -> some View {
         Text(text).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6).padding(.bottom, -8)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private var compressCard: some View {
+        let saving = cleaner.compressible(.light).reduce(0) { $0 + $1.saving }
+        return NavigationLink {
+            CompressListView(cleaner: cleaner)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.title3)
+                    .foregroundStyle(Theme.mint)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.mint.opacity(0.16), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Сжать видео").font(.headline)
+                    Text(saving > 0 ? "Освободит около \(saving.asSize) почти без потерь" : "Видео остаются, места занимают меньше")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.white)
+            .panel()
+        }
+        .buttonStyle(CardPress())
     }
 
     private var swipeCard: some View {

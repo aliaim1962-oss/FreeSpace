@@ -8,6 +8,19 @@ struct ReviewState: Codable, Equatable, Sendable {
     var decided: Set<String> = []
     /// Что нашлось на скриншоте. Пустая строка: ничего важного.
     var notes: [String: String] = [:]
+    /// Видео, которые человек решил не сжимать.
+    var keptOriginals: Set<String> = []
+
+    init() {}
+
+    /// Файл прошлой версии может не содержать новых полей, терять из-за этого решения нельзя.
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        marked = try box.decodeIfPresent(Set<String>.self, forKey: .marked) ?? []
+        decided = try box.decodeIfPresent(Set<String>.self, forKey: .decided) ?? []
+        notes = try box.decodeIfPresent([String: String].self, forKey: .notes) ?? [:]
+        keptOriginals = try box.decodeIfPresent(Set<String>.self, forKey: .keptOriginals) ?? []
+    }
 
     /// Группа ждёт решения, пока в ней есть хотя бы один непросмотренный снимок.
     func pending(_ groups: [MediaGroup]) -> [MediaGroup] {
@@ -34,6 +47,7 @@ struct ReviewState: Codable, Equatable, Sendable {
     mutating func prune(existing: Set<String>) {
         marked.formIntersection(existing)
         decided.formIntersection(existing)
+        keptOriginals.formIntersection(existing)
         notes = notes.filter { existing.contains($0.key) }
     }
 

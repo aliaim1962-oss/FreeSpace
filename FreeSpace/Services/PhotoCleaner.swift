@@ -226,6 +226,43 @@ final class PhotoCleaner {
         isReviewing = true
     }
 
+    // MARK: Сжатие видео
+
+    #if DEBUG
+    private static let minCompressionSaving: Int64 = 1_000_000
+    #else
+    private static let minCompressionSaving: Int64 = 20_000_000
+    #endif
+
+    /// Видео с заметным выигрышем, самые выгодные первыми.
+    func compressible(_ plan: VideoPlan) -> [(item: MediaItem, saving: Int64)] {
+        snapshot.items.compactMap { item in
+            guard !review.marked.contains(item.id), !review.keptOriginals.contains(item.id),
+                  let saving = plan.saving(for: item, minBytes: Self.minCompressionSaving) else { return nil }
+            return (item, saving)
+        }
+        .sorted { ($0.saving, $0.item.id) > ($1.saving, $1.item.id) }
+    }
+
+    func skipCompression(_ id: String) {
+        review.keptOriginals.insert(id)
+        save()
+    }
+
+    func finishCompression(of old: MediaItem, newID: String, saved: Int64) {
+        snapshot.items.removeAll { $0.id == old.id }
+        if review.decided.remove(old.id) != nil { review.decided.insert(newID) }
+        review.marked.remove(old.id)
+        review.keptOriginals.insert(newID)
+        if let asset = PhotoLibrary.asset(newID), let item = PhotoLibrary.describe(asset) { snapshot.items.append(item) }
+        sort()
+        save()
+        outcome = CleanOutcome(
+            title: "Видео сжато", bytes: saved,
+            note: "Столько места освободится, когда вы очистите альбом «Недавно удалённые» в приложении «Фото». До этого оригинал можно вернуть."
+        )
+    }
+
     func cancelPick() { pickTask?.cancel() }
 
     // MARK: Удаление

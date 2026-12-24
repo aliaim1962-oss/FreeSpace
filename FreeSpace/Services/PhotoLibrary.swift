@@ -55,7 +55,7 @@ enum PhotoLibrary {
         PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
     }
 
-    private static func describe(_ asset: PHAsset) -> MediaItem? {
+    static func describe(_ asset: PHAsset) -> MediaItem? {
         let kind: MediaItem.Kind
         switch asset.mediaType {
         case .image: kind = .photo
@@ -76,7 +76,10 @@ enum PhotoLibrary {
             isEdited: resources.contains { $0.type == .adjustmentData },
             isRaw: resources.contains { UTType($0.uniformTypeIdentifier)?.conforms(to: .rawImage) == true },
             isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot) || isTestScreenshot(name),
-            isScreenRecording: kind == .video && (name.hasPrefix("rpreplay") || name.hasPrefix("screenrecording"))
+            isScreenRecording: kind == .video && (name.hasPrefix("rpreplay") || name.hasPrefix("screenrecording")),
+            canCompress: kind == .video
+                && asset.mediaSubtypes.isDisjoint(with: [.videoHighFrameRate, .videoCinematic])
+                && !resources.contains { $0.type == .adjustmentData }
         )
     }
 
@@ -180,6 +183,37 @@ enum PhotoLibrary {
         let hasCode = (try? handler.perform([codes])) != nil && !(codes.results ?? []).isEmpty
         let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         return ScreenshotAdvisor.label(text: lines.joined(separator: " "), hasCode: hasCode) ?? ""
+    }
+
+    // MARK: Замена видео
+
+    private final class NewID: @unchecked Sendable { var value: String? }
+
+    /// Сохраняет сжатое видео и удаляет оригинал одним изменением: если человек откажет,
+    /// не произойдёт ни того, ни другого. Дата, место, избранное и альбомы переносятся.
+    static func replaceVideo(_ id: String, with url: URL) async throws -> String? {
+        guard let old = asset(id) else { return nil }
+        let albums = PHAssetCollection.fetchAssetCollectionsContaining(old, with: .album, options: nil)
+        let name = PHAssetResource.assetResources(for: old).first?.originalFilename ?? "video.mov"
+        let newID = NewID()
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            let options = PHAssetResourceCreationOptions()
+            options.originalFilename = (name as NSString).deletingPathExtension + ".mov"
+            request.addResource(with: .video, fileURL: url, options: options)
+            request.creationDate = old.creationDate
+            request.location = old.location
+            request.isFavorite = old.isFavorite
+            if let created = request.placeholderForCreatedAsset {
+                newID.value = created.localIdentifier
+                albums.enumerateObjects { album, _, _ in
+                    guard album.canPerform(.addContent) else { return }
+                    PHAssetCollectionChangeRequest(for: album)?.addAssets([created] as NSArray)
+                }
+            }
+            PHAssetChangeRequest.deleteAssets([old] as NSArray)
+        }
+        return newID.value
     }
 
     // MARK: Удаление

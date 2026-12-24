@@ -17,6 +17,8 @@ struct MediaItem: Identifiable, Hashable, Sendable {
     var isRaw = false
     var isScreenshot = false
     var isScreenRecording = false
+    /// false для замедленных, отредактированных и других видео, которые при сжатии теряют свои свойства.
+    var canCompress = false
 
     var pixels: Int { pixelWidth * pixelHeight }
 }

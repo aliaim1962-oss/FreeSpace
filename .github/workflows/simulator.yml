@@ -1,7 +1,7 @@
 name: Проверка на симуляторе
 on:
   push:
-    paths: ["FreeSpace/**", "UITests/**", "FreeSpace.xcodeproj/**", "TestMedia/**", ".github/workflows/simulator.yml"]
+    paths: ["FreeSpace/**", "UITests/**", "FreeSpace.xcodeproj/**", "TestMedia/**", ".github/workflows/simulator.yml", ".github/check-compressed.swift"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -36,6 +36,14 @@ jobs:
         run: |
           xcodebuild test -project FreeSpace.xcodeproj -scheme FreeSpace \
             -destination "id=$UDID" -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Сжатое видео сохранило звук, длительность и дату
+        run: |
+          MEDIA="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media"
+          sqlite3 -header "file:$MEDIA/PhotoData/Photos.sqlite?mode=ro" "select ZDIRECTORY, ZFILENAME, ZTRASHEDSTATE, datetime(ZDATECREATED + 978307200, 'unixepoch') as created from ZASSET where ZKIND = 1"
+          ROW=$(sqlite3 "file:$MEDIA/PhotoData/Photos.sqlite?mode=ro" "select ZDIRECTORY || '/' || ZFILENAME from ZASSET where ZKIND = 1 and ZTRASHEDSTATE = 0 and datetime(ZDATECREATED + 978307200, 'unixepoch') = '2026-02-10 09:00:00'")
+          test -n "$ROW"
+          cp .github/check-compressed.swift /tmp/main.swift && xcrun swiftc -o /tmp/check /tmp/main.swift
+          /tmp/check "$MEDIA/$ROW"
       - name: Снимки экрана
         if: always()
         run: xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots
