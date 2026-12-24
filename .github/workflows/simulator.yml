@@ -1,0 +1,38 @@
+name: Проверка на симуляторе
+on:
+  push:
+    paths: ["FreeSpace/**", "UITests/**", "FreeSpace.xcodeproj/**", ".github/workflows/simulator.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Запуск симулятора и тестовые снимки
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=sorted((k for k in d if '.iOS-' in k and any('iPhone' in x['name'] for x in d[k])), key=lambda k:[int(n) for n in k.split('.iOS-')[1].split('-')])
+          print(next(x['udid'] for x in d[ios[-1]] if 'iPhone' in x['name']))")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+          mkdir media && cp FreeSpace/Assets.xcassets/AppIcon.appiconset/icon.png media/original.png
+          cp media/original.png media/copy.png
+          xcrun simctl addmedia "$UDID" media/original.png
+          xcrun simctl addmedia "$UDID" media/copy.png
+      - name: Тест
+        run: |
+          xcodebuild test -project FreeSpace.xcodeproj -scheme FreeSpace \
+            -destination "id=$UDID" -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Снимки экрана
+        if: always()
+        run: xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
