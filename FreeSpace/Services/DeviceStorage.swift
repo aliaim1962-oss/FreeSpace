@@ -6,6 +6,8 @@ struct DeviceStorage {
     var used: Int64 { total - free }
 
     static func current() -> DeviceStorage? {
+        // Только в ветке demo: симулятор показывает диск Mac, поэтому подставлен iPhone на 256 ГБ.
+        if true { return DeviceStorage(total: 256_000_000_000, free: 21_400_000_000) }
         let home = URL(fileURLWithPath: NSHomeDirectory())
         guard let values = try? home.resourceValues(
                 forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
