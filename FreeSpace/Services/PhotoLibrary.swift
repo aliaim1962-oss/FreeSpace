@@ -48,10 +48,6 @@ enum PhotoLibrary {
                 if let asset = asset(item.id) { snapshot.hashes[item.id] = perceptualHash(asset) }
             }
         }
-        #if DEBUG
-        let report = snapshot.items.map { "\($0.createdAt?.description ?? "-") \($0.pixelWidth)x\($0.pixelHeight) \($0.bytes) hash=\(snapshot.hashes[$0.id].map { String($0, radix: 16) } ?? "-") shot=\($0.isScreenshot)" }
-        try? report.joined(separator: "\n").write(toFile: "/tmp/freespace-scan.txt", atomically: true, encoding: .utf8)
-        #endif
         return snapshot
     }
 

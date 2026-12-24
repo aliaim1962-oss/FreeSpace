@@ -55,10 +55,7 @@ struct FilesView: View {
             .navigationDestination(for: String.self) { id in
                 if let kind = Kind(rawValue: id) { list(kind) }
             }
-            .safeAreaInset(edge: .bottom) {
-                TrashBar(count: cleaner.selection.count, bytes: cleaner.selectedBytes) { isReviewing = true }
-                    .animation(.spring(duration: 0.4), value: cleaner.selection.count)
-            }
+            .safeAreaInset(edge: .bottom) { trashBar }
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             switch result {
@@ -83,6 +80,11 @@ struct FilesView: View {
         #if DEBUG
         .task { await cleaner.addTestFolderIfNeeded() }
         #endif
+    }
+
+    private var trashBar: some View {
+        TrashBar(count: cleaner.selection.count, bytes: cleaner.selectedBytes) { isReviewing = true }
+            .animation(.spring(duration: 0.4), value: cleaner.selection.count)
     }
 
     private var foldersPanel: some View {
@@ -168,6 +170,7 @@ struct FilesView: View {
             .padding(16)
         }
         .background(Backdrop())
+        .safeAreaInset(edge: .bottom) { trashBar }
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
     }

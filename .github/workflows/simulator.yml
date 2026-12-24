@@ -36,9 +36,6 @@ jobs:
         run: |
           xcodebuild test -project FreeSpace.xcodeproj -scheme FreeSpace \
             -destination "id=$UDID" -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO
-      - name: Что увидела проверка
-        if: always()
-        run: cat /tmp/freespace-scan.txt || true
       - name: Снимки экрана
         if: always()
         run: xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots
