@@ -34,6 +34,7 @@ struct SwipeHubView: View {
                         Text("Осталось разобрать: \(items.count)").font(.title3.bold())
                         Text("Вправо оставить, влево удалить. Можно остановиться в любой момент, решения сохранятся.")
                             .font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Button("Разобрать подряд") { deck = Deck(items: items) }.buttonStyle(MainButtonStyle())
                     }
                     .panel(padding: 20)
