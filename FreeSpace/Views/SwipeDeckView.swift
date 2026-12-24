@@ -31,7 +31,6 @@ struct SwipeDeckView: View {
 
     var body: some View {
         ZStack {
-            Backdrop()
             if isShowingSummary {
                 summary.transition(.opacity)
             } else {
