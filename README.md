@@ -27,6 +27,19 @@
 
 С бесплатным Apple ID приложение работает 7 дней, потом шаг 3 нужно повторить. Sideloadly — сторонняя программа, и ей нужен вход в Apple ID, поэтому лучше завести для этого отдельный Apple ID. Чтобы обойтись без переустановок, нужна платная программа Apple Developer.
 
+## Отправка в TestFlight
+
+Actions, «Отправка в TestFlight», Run workflow на ветке `main`. Нужны платный аккаунт Apple Developer, запись приложения `app.freespace.cleaner` в App Store Connect и четыре секрета репозитория (Settings, Secrets and variables, Actions):
+
+| Секрет | Что это |
+|---|---|
+| `ASC_KEY_ID` | Key ID ключа App Store Connect API с ролью Admin |
+| `ASC_ISSUER_ID` | Issuer ID с той же страницы |
+| `ASC_KEY_P8` | весь текст скачанного файла `.p8` |
+| `APPLE_TEAM_ID` | Team ID со страницы Membership details |
+
+Сам ключ нельзя хранить в коде и присылать в чат. Номер сборки ставится автоматически.
+
 ## Как установить с Mac
 
 Откройте `FreeSpace.xcodeproj` в Xcode 16 или новее, выберите свою команду в Signing & Capabilities, подключите iPhone и нажмите Run.
