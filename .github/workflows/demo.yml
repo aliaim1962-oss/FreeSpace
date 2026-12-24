@@ -15,7 +15,7 @@ jobs:
           mkdir demo/video
           make() { # файл, ширина, высота, секунды, Мбит/с, дата, название
             "$FF" -v error -loop 1 -framerate 30 -i "demo/wide/$1.jpg" -f lavfi -i "anoisesrc=a=0.02:c=pink:r=44100" -t "$4" \
-              -vf "scale=-2:$3,crop=$2:$3:'(iw-ow)*t/$4':0,noise=alls=5:allf=t,format=yuv420p" \
+              -vf "scale=-2:$3,crop=$2:$3:'(iw-ow)*(0.42+0.3*t/$4)':0,noise=alls=5:allf=t,format=yuv420p" \
               -c:v libx264 -preset veryfast -b:v "$5M" -minrate "$5M" -maxrate "$5M" -bufsize "$5M" -x264-params nal-hrd=cbr \
               -c:a aac -b:a 160k -metadata creation_time="$6" "demo/video/$7"
           }

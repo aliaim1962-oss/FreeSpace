@@ -34,10 +34,10 @@ final class DemoShots: XCTestCase {
         pause(2); snap("11-swipe-hub")
         app.buttons["Разобрать подряд"].tap()
         pause(3); snap("12-swipe")
-        drag(by: 0.36, name: "13-swipe-keep")
+        drag(by: 0.27, name: "13-swipe-keep")
         pause(2)
         if app.buttons["Пауза"].exists { snap("14-swipe-video"); app.buttons["Оставить"].tap(); pause(2) }
-        drag(by: -0.36, name: "15-swipe-delete")
+        drag(by: -0.27, name: "15-swipe-delete")
         pause(2); snap("16-swipe-next")
         for _ in 0..<3 { app.buttons["Оставить"].tap(); pause(1.2) }
         app.buttons["Закончить"].tap()
@@ -62,7 +62,8 @@ final class DemoShots: XCTestCase {
         open("Сжать видео")
         pause(3); snap("22-compress-list")
         button("1:02").tap()
-        for i in 1...3 { pause(1.5); snap("23-compress-work-\(i)") }
+        let percent = app.staticTexts.matching(NSPredicate(format: "label MATCHES '.*(4[5-9]|5[0-9]|6[0-9])%.*'")).firstMatch
+        if percent.waitForExistence(timeout: 500) { snap("23-compress-work") }
         XCTAssertTrue(app.buttons["Заменить оригинал"].waitForExistence(timeout: 600))
         pause(2); snap("24-compress-compare")
         app.buttons["Оригинал"].tap()
@@ -107,8 +108,11 @@ final class DemoShots: XCTestCase {
 
     private func open(_ title: String) {
         let card = button(title)
-        for _ in 0..<5 where !card.isHittable { app.swipeUp(velocity: .slow) }
-        if !card.isHittable { for _ in 0..<5 where !card.isHittable { app.swipeDown(velocity: .slow) } }
+        // Карточка должна быть выше красной кнопки корзины.
+        let limit = app.frame.height * 0.8
+        for _ in 0..<8 where !card.exists || card.frame.midY > limit { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where card.frame.midY < 110 { app.swipeDown(velocity: .slow) }
+        pause(0.5)
         card.tap()
     }
 
