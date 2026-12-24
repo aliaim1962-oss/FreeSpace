@@ -113,6 +113,8 @@ final class MediaTests: XCTestCase {
         XCTAssertEqual(label("Чек №12"), "Оплата")
         XCTAssertEqual(label("Пароль: 1234"), "Пароль")
         XCTAssertNil(label("пять точек и девочек, кодекс"))
+        XCTAssertNil(label("Договорились, выезжаем в 7"))
+        XCTAssertEqual(label("Договор аренды"), "Документ")
         XCTAssertNil(label(""))
         XCTAssertEqual(ScreenshotAdvisor.label(text: "", hasCode: true), "QR-код")
     }
