@@ -9,51 +9,52 @@ struct MediaReviewView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Снимите отметку с того, что нужно оставить.")
-                    Text("Если включены «Фото iCloud», снимки удалятся на всех ваших устройствах. 30 дней их можно вернуть из альбома «Недавно удалённые».")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if cleaner.groupsLosingEverything > 0 {
-                        Label("Групп, где не останется ни одного снимка: \(cleaner.groupsLosingEverything)",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Снимите отметку с того, что нужно оставить.").font(.headline)
+                        Text("Если включены «Фото iCloud», снимки удалятся на всех ваших устройствах. 30 дней их можно вернуть из альбома «Недавно удалённые».")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if cleaner.groupsLosingEverything > 0 {
+                            Label("Групп, где не останется ни одного снимка: \(cleaner.groupsLosingEverything)",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Theme.coral)
+                        }
+                        if cleaner.seemsStuck {
+                            Label("Если окно iOS с подтверждением не появилось, закройте приложение и откройте снова. Так бывает со снимками RAW: их можно удалить в приложении «Фото».",
+                                  systemImage: "hourglass")
+                                .foregroundStyle(Theme.amber)
+                        }
                     }
-                    if cleaner.seemsStuck {
-                        Label("Если окно iOS с подтверждением не появилось, закройте приложение и откройте снова. Так бывает со снимками RAW: их можно удалить в приложении «Фото».",
-                              systemImage: "hourglass")
-                            .foregroundStyle(.orange)
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 4)], spacing: 4) {
+                    .panel()
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 6)], spacing: 6) {
                         ForEach(shown) { MediaTile(cleaner: cleaner, item: $0) }
                     }
                 }
-                .padding()
+                .padding(16)
             }
-            .navigationTitle("Удалить выбранное?")
+            .background(Backdrop())
+            .navigationTitle("Удалить отмеченное?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Назад") { dismiss() } }
             }
             .safeAreaInset(edge: .bottom) {
-                Button(role: .destructive) {
+                Button(cleaner.isDeleting ? "Жду подтверждения iOS" : "Удалить \(cleaner.markedCount), до \(cleaner.markedBytes.asSize)") {
                     Task {
-                        await cleaner.deleteSelected()
+                        await cleaner.deleteMarked()
                         dismiss()
                     }
-                } label: {
-                    Text(cleaner.isDeleting ? "Жду подтверждения iOS" : "Удалить \(cleaner.selection.count), до \(cleaner.selectedBytes.asSize)")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.large)
-                .disabled(cleaner.selection.isEmpty || cleaner.isDeleting)
-                .padding()
-                .background(.bar)
+                .buttonStyle(MainButtonStyle(danger: true))
+                .disabled(cleaner.markedCount == 0 || cleaner.isDeleting)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
             }
         }
+        .fontDesign(.rounded)
+        .preferredColorScheme(.dark)
         .interactiveDismissDisabled(cleaner.isDeleting)
         // Список фиксируется при открытии, чтобы снятые с отметки снимки не исчезали из-под пальца.
-        .onAppear { shown = cleaner.selectedItems }
+        .onAppear { if shown.isEmpty { shown = cleaner.markedItems } }
     }
 }

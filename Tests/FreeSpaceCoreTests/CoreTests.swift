@@ -66,6 +66,64 @@ final class MediaTests: XCTestCase {
         XCTAssertEqual(MediaSorter.similarCandidates(items).map(\.id), ["a", "b"])
     }
 
+    func testSimilarSkipsExactCopies() {
+        let items = [photo("a"), photo("copy"), photo("b", at: 1)]
+        let groups = MediaSorter.similar(items, hashes: ["a": 0, "copy": 0, "b": 1], excluding: ["copy"])
+        XCTAssertEqual(groups.map { Set($0.items.map(\.id)) }, [["a", "b"]])
+    }
+
+    func testReviewedGroupsDoNotReturnUntilSomethingNewAppears() {
+        let a = photo("a"), b = photo("b"), new = photo("new")
+        var state = ReviewState()
+        let group = MediaGroup([a, b])!
+        XCTAssertEqual(state.pending([group]), [group])
+        state.marked = ["b"]
+        state.finish(group)
+        XCTAssertTrue(state.pending([group]).isEmpty)
+        XCTAssertEqual(state.marked, ["b"])
+        XCTAssertEqual(state.pending([MediaGroup([a, new])!]).count, 1)
+    }
+
+    func testDecideUndoAndPrune() {
+        var state = ReviewState()
+        state.decide("x", delete: true)
+        state.decide("y", delete: false)
+        XCTAssertEqual(state.marked, ["x"])
+        XCTAssertEqual(state.pending([photo("x"), photo("y"), photo("z")]).map(\.id), ["z"])
+        state.undo("x")
+        XCTAssertEqual(state, { var s = ReviewState(); s.decided = ["y"]; return s }())
+        state.prune(existing: [])
+        XCTAssertEqual(state, ReviewState())
+    }
+
+    func testReviewStateSurvivesRestart() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/state.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        XCTAssertEqual(ReviewState.load(url), ReviewState())
+        var state = ReviewState()
+        state.decide("x", delete: true)
+        state.notes["x"] = "Билет"
+        state.save(url)
+        XCTAssertEqual(ReviewState.load(url), state)
+    }
+
+    func testAdvisor() {
+        func label(_ t: String) -> String? { ScreenshotAdvisor.label(text: t, hasCode: false) }
+        XCTAssertEqual(label("Ваш БИЛЕТ на концерт"), "Билет")
+        XCTAssertEqual(label("Чек №12"), "Оплата")
+        XCTAssertEqual(label("Пароль: 1234"), "Пароль")
+        XCTAssertNil(label("пять точек и девочек, кодекс"))
+        XCTAssertNil(label(""))
+        XCTAssertEqual(ScreenshotAdvisor.label(text: "", hasCode: true), "QR-код")
+    }
+
+    func testOlderSkipsFavoritesAndUndated() {
+        var fav = photo("fav"); fav.isFavorite = true
+        var undated = photo("undated"); undated.createdAt = nil
+        let items = [photo("old"), photo("new", at: 100), fav, undated]
+        XCTAssertEqual(ScreenshotAdvisor.older(than: t0.addingTimeInterval(50), in: items).map(\.id), ["old"])
+    }
+
     func testCategories() {
         var rec = MediaItem(id: "rec", kind: .video, bytes: 5); rec.isScreenRecording = true
         let big = MediaItem(id: "big", kind: .video, bytes: 300_000_000)

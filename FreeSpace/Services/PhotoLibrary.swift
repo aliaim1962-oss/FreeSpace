@@ -2,6 +2,7 @@ import CryptoKit
 import Photos
 import UIKit
 import UniformTypeIdentifiers
+import Vision
 
 /// Вся работа с медиатекой. Функции не привязаны к главному потоку.
 enum PhotoLibrary {
@@ -134,6 +135,34 @@ enum PhotoLibrary {
             return true
         }
         return drawn ? PerceptualHash.make(gray: gray) : nil
+    }
+
+    // MARK: Скриншоты
+
+    /// Читает текст и QR-коды прямо на iPhone. nil, если снимок не удалось прочитать.
+    static func screenshotNote(_ id: String) -> String? {
+        guard let asset = asset(id) else { return nil }
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = false
+        var image: CGImage?
+        PHImageManager.default().requestImage(
+            for: asset, targetSize: CGSize(width: 1000, height: 1600), contentMode: .aspectFit, options: options
+        ) { result, _ in image = result?.cgImage }
+        guard let image else { return nil }
+
+        let text = VNRecognizeTextRequest()
+        text.recognitionLevel = .accurate
+        text.recognitionLanguages = ["ru-RU", "en-US"]
+        text.usesLanguageCorrection = false
+        let codes = VNDetectBarcodesRequest()
+        let handler = VNImageRequestHandler(cgImage: image)
+        guard (try? handler.perform([text])) != nil else { return nil }
+        let hasCode = (try? handler.perform([codes])) != nil && !(codes.results ?? []).isEmpty
+        let lines = (text.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return ScreenshotAdvisor.label(text: lines.joined(separator: " "), hasCode: hasCode) ?? ""
     }
 
     // MARK: Удаление

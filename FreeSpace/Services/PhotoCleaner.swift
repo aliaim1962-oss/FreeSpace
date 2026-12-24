@@ -1,6 +1,14 @@
 import Observation
 import Photos
 
+/// Итог удаления для экрана с результатом.
+struct CleanOutcome: Identifiable, Equatable {
+    let id = UUID()
+    var title: String
+    var bytes: Int64 = 0
+    var note: String
+}
+
 @MainActor
 @Observable
 final class PhotoCleaner {
@@ -9,36 +17,66 @@ final class PhotoCleaner {
         case scanning(step: String, fraction: Double)
     }
 
+    enum Category: String, CaseIterable, Identifiable {
+        case similar, duplicates, screenshots, recordings, videos
+        var id: String { rawValue }
+        var isGrouped: Bool { self == .similar || self == .duplicates }
+    }
+
     private(set) var state = State.idle
     private(set) var isLimited = false
     private(set) var isDeleting = false
     /// Окно подтверждения iOS долго не отвечает.
     private(set) var seemsStuck = false
-    var message: String?
+    /// Доля прочитанных скриншотов, пока идёт отбор.
+    private(set) var pickProgress: Double?
+    var pickMessage: String?
+    var isReviewing = false
+    var outcome: CleanOutcome?
 
-    private(set) var duplicates: [MediaGroup] = []
-    private(set) var similar: [MediaGroup] = []
-    private(set) var screenshots: [MediaItem] = []
-    private(set) var screenRecordings: [MediaItem] = []
-    private(set) var largeVideos: [MediaItem] = []
-    var selection: Set<String> = []
+    /// Только то, по чему человек ещё не принял решение.
+    private(set) var groups: [Category: [MediaGroup]] = [:]
+    private(set) var items: [Category: [MediaItem]] = [:]
 
+    private var allGroups: [Category: [MediaGroup]] = [:]
+    private var allItems: [Category: [MediaItem]] = [:]
     private var snapshot = PhotoLibrary.Snapshot()
     private var byID: [String: MediaItem] = [:]
     private var scanTask: Task<PhotoLibrary.Snapshot, Never>?
+    private var pickTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+    private let storeURL = URL.applicationSupportDirectory.appending(path: "review.json")
+    private var review: ReviewState
+
+    init() { review = ReviewState.load(storeURL) }
 
     var itemCount: Int { snapshot.items.count }
-    var selectedItems: [MediaItem] {
-        selection.compactMap { byID[$0] }.sorted { ($0.bytes, $0.id) > ($1.bytes, $1.id) }
+    var hasReviewed: Bool { !review.decided.isEmpty }
+    var markedCount: Int { review.marked.count }
+    var markedBytes: Int64 { review.marked.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) } }
+    var markedItems: [MediaItem] {
+        review.marked.compactMap { byID[$0] }.sorted { ($0.bytes, $0.id) > ($1.bytes, $1.id) }
     }
-    var selectedBytes: Int64 { selection.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) } }
     var groupsLosingEverything: Int {
-        Set((MediaSorter.fullySelected(duplicates, selection: selection)
-            + MediaSorter.fullySelected(similar, selection: selection)).map(\.id)).count
+        let all = allGroups.values.flatMap { $0 }
+        return Set(MediaSorter.fullySelected(all, selection: review.marked).map(\.id)).count
     }
+
+    /// Что может уйти в разделе: в группах всё, кроме лучшего снимка.
+    func candidates(_ category: Category) -> [MediaItem] {
+        category.isGrouped ? (groups[category] ?? []).flatMap(\.extras) : (items[category] ?? [])
+    }
+
+    var foundBytes: Int64 {
+        var seen = Set<String>()
+        return Category.allCases.flatMap(candidates).reduce(0) { seen.insert($1.id).inserted ? $0 + $1.bytes : $0 }
+    }
+
+    // MARK: Проверка
 
     func scan() async {
         if case .scanning = state { return }
+        pickTask?.cancel()
         state = .scanning(step: "Жду разрешения на доступ к фото", fraction: 0)
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else {
@@ -46,7 +84,6 @@ final class PhotoCleaner {
             return
         }
         isLimited = status == .limited
-        selection = []
 
         let progress: PhotoLibrary.Progress = { [weak self] step, fraction in
             Task { @MainActor [weak self] in self?.report(step, fraction) }
@@ -62,19 +99,122 @@ final class PhotoCleaner {
             return
         }
         snapshot = result
+        // При доступе к части снимков остальные не видны, но решения по ним терять нельзя.
+        if isLimited {
+            review.marked.formIntersection(result.items.map(\.id))
+        } else {
+            review.prune(existing: Set(result.items.map(\.id)))
+        }
         sort()
-        selection = MediaSorter.safeSelection(duplicates)
+        review.marked.formUnion(MediaSorter.safeSelection(groups[.duplicates] ?? []))
+        save()
         state = .ready
     }
 
     func cancelScan() { scanTask?.cancel() }
 
+    // MARK: Решения
+
+    func isMarked(_ id: String) -> Bool { review.marked.contains(id) }
+    func note(_ id: String) -> String? { review.notes[id].flatMap { $0.isEmpty ? nil : $0 } }
+
     func toggle(_ id: String) {
-        if selection.remove(id) == nil { selection.insert(id) }
+        if review.marked.remove(id) == nil { review.marked.insert(id) }
+        save()
     }
 
-    func deleteSelected() async {
-        let ids = selection
+    func mark(_ ids: [String], _ on: Bool) {
+        if on { review.marked.formUnion(ids) } else { review.marked.subtract(ids) }
+        save()
+    }
+
+    func keepBest(_ group: MediaGroup) {
+        review.marked.formUnion(group.extras.map(\.id))
+        review.marked.remove(group.keeper.id)
+        finish(group)
+    }
+
+    func keepAll(_ group: MediaGroup) {
+        review.marked.subtract(group.items.map(\.id))
+        finish(group)
+    }
+
+    /// Группа просмотрена: отмеченное ждёт удаления, остальное больше не показываем.
+    func finish(_ group: MediaGroup) {
+        review.finish(group)
+        refresh()
+        save()
+    }
+
+    func decide(_ id: String, delete: Bool) {
+        review.decide(id, delete: delete)
+        refresh()
+        save()
+    }
+
+    func undo(_ id: String) {
+        review.undo(id)
+        refresh()
+        save()
+    }
+
+    func showReviewedAgain() {
+        review.decided = []
+        refresh()
+        save()
+    }
+
+    @discardableResult
+    func markOlder(than months: Int, in category: Category) -> Int {
+        let cutoff = Calendar.current.date(byAdding: .month, value: -months, to: .now) ?? .distantPast
+        let old = ScreenshotAdvisor.older(than: cutoff, in: items[category] ?? []).filter { note($0.id) == nil }
+        mark(old.map(\.id), true)
+        return old.count
+    }
+
+    /// Читает скриншоты старше месяца и отмечает те, где нет ничего важного.
+    func pickScreenshots() {
+        guard pickProgress == nil else { return }
+        let cutoff = Calendar.current.date(byAdding: .month, value: -1, to: .now) ?? .distantPast
+        let old = ScreenshotAdvisor.older(than: cutoff, in: items[.screenshots] ?? [])
+        guard !old.isEmpty else {
+            pickMessage = "Скриншотов старше месяца нет."
+            return
+        }
+        pickProgress = 0
+        pickTask = Task {
+            var chosen: [String] = []
+            var important = 0, unread = 0
+            for (i, item) in old.enumerated() {
+                if Task.isCancelled { break }
+                if review.notes[item.id] == nil {
+                    let id = item.id
+                    review.notes[id] = await Task.detached(priority: .userInitiated) {
+                        autoreleasepool { PhotoLibrary.screenshotNote(id) }
+                    }.value
+                }
+                switch review.notes[item.id] {
+                case "": chosen.append(item.id)
+                case nil: unread += 1
+                default: important += 1
+                }
+                pickProgress = Double(i + 1) / Double(old.count)
+            }
+            mark(chosen, true)
+            pickProgress = nil
+            var text = "Отмечено: \(chosen.count)."
+            if important > 0 { text += " Похожи на важные, не отмечены: \(important)." }
+            if unread > 0 { text += " Не удалось прочитать, не отмечены: \(unread)." }
+            pickMessage = text
+        }
+    }
+
+    func cancelPick() { pickTask?.cancel() }
+
+    // MARK: Удаление
+
+    func deleteMarked() async {
+        let ids = review.marked
         guard !ids.isEmpty, !isDeleting else { return }
         isDeleting = true
         let watchdog = Task {
@@ -90,29 +230,56 @@ final class PhotoCleaner {
             let gone = try await PhotoLibrary.delete(ids)
             let bytes = gone.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) }
             snapshot.items.removeAll { gone.contains($0.id) }
-            selection.subtract(gone)
+            review.marked.subtract(gone)
+            review.decided.subtract(gone)
+            gone.forEach { review.notes[$0] = nil }
             sort()
-            message = "Удалено: \(Plural.ru(gone.count, "объект", "объекта", "объектов")), \(bytes.asSize).\n\n"
-                + "Место освободится, когда вы очистите альбом «Недавно удалённые» в приложении «Фото». "
-                + "До этого всё можно вернуть."
+            save()
+            outcome = CleanOutcome(
+                title: "Удалено: \(Plural.ru(gone.count, "объект", "объекта", "объектов"))", bytes: bytes,
+                note: "Место освободится, когда вы очистите альбом «Недавно удалённые» в приложении «Фото». До этого всё можно вернуть."
+            )
         } catch let error as PHPhotosError where error.code == .userCancelled {
-            message = "Вы отменили удаление. Ничего не удалено."
+            outcome = CleanOutcome(title: "Ничего не удалено", note: "Вы отменили удаление. Отметки сохранились.")
         } catch {
-            message = "Не получилось удалить: \(error.localizedDescription)"
+            outcome = CleanOutcome(title: "Не получилось удалить", note: error.localizedDescription)
         }
     }
+
+    // MARK: Внутреннее
 
     private func report(_ step: String, _ fraction: Double) {
         if case .scanning = state { state = .scanning(step: step, fraction: fraction) }
     }
 
     private func sort() {
-        let items = snapshot.items
-        byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
-        duplicates = MediaSorter.duplicates(items, digests: snapshot.digests)
-        similar = MediaSorter.similar(items, hashes: snapshot.hashes)
-        screenshots = MediaSorter.screenshots(items)
-        screenRecordings = MediaSorter.screenRecordings(items)
-        largeVideos = MediaSorter.largeVideos(items)
+        let media = snapshot.items
+        byID = Dictionary(uniqueKeysWithValues: media.map { ($0.id, $0) })
+        let duplicates = MediaSorter.duplicates(media, digests: snapshot.digests)
+        let copies = Set(duplicates.flatMap(\.extras).map(\.id))
+        allGroups = [
+            .duplicates: duplicates,
+            .similar: MediaSorter.similar(media, hashes: snapshot.hashes, excluding: copies)
+        ]
+        allItems = [
+            .screenshots: MediaSorter.screenshots(media),
+            .recordings: MediaSorter.screenRecordings(media),
+            .videos: MediaSorter.largeVideos(media)
+        ]
+        refresh()
+    }
+
+    private func refresh() {
+        groups = allGroups.mapValues { review.pending($0) }
+        items = allItems.mapValues { review.pending($0) }
+    }
+
+    private func save() {
+        saveTask?.cancel()
+        let state = review, url = storeURL
+        saveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { state.save(url) }
+        }
     }
 }

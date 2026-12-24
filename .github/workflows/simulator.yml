@@ -1,7 +1,7 @@
 name: Проверка на симуляторе
 on:
   push:
-    paths: ["FreeSpace/**", "UITests/**", "FreeSpace.xcodeproj/**", ".github/workflows/simulator.yml"]
+    paths: ["FreeSpace/**", "UITests/**", "FreeSpace.xcodeproj/**", "TestMedia/**", ".github/workflows/simulator.yml"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -23,10 +23,15 @@ jobs:
           print(next(x['udid'] for x in d[ios[-1]] if 'iPhone' in x['name']))")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$UDID" -b
-          mkdir media && cp FreeSpace/Assets.xcassets/AppIcon.appiconset/icon.png media/original.png
-          cp media/original.png media/copy.png
-          xcrun simctl addmedia "$UDID" media/original.png
-          xcrun simctl addmedia "$UDID" media/copy.png
+          mkdir second && mv TestMedia/copy2.jpg second/
+          xcrun simctl addmedia "$UDID" TestMedia/*
+          xcrun simctl addmedia "$UDID" second/copy2.jpg
+          mkdir -p /tmp/freespace-ui
+          cupsfilter -m application/pdf README.md > /tmp/freespace-ui/original.pdf 2>/dev/null || cp README.md /tmp/freespace-ui/original.pdf
+          cp /tmp/freespace-ui/original.pdf "/tmp/freespace-ui/original (1).pdf"
+          touch -t 202601010000 /tmp/freespace-ui/original.pdf
+          echo "другой файл" > /tmp/freespace-ui/other.txt
+          ls -l /tmp/freespace-ui
       - name: Тест
         run: |
           xcodebuild test -project FreeSpace.xcodeproj -scheme FreeSpace \
@@ -40,7 +45,7 @@ jobs:
           name: screenshots
           path: screenshots
       - name: Снимки экрана в выпуск simulator
-        if: always() && github.ref == 'refs/heads/main'
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

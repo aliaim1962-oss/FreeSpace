@@ -10,6 +10,7 @@ final class FileCleaner {
     private(set) var hasScanned = false
     private(set) var isDeleting = false
     var message: String?
+    var outcome: CleanOutcome?
 
     private(set) var duplicates: [FileGroup] = []
     private(set) var large: [FileItem] = []
@@ -27,6 +28,15 @@ final class FileCleaner {
     }
     var selectedBytes: Int64 { selection.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) } }
     var groupsLosingEverything: Int { FileSorter.fullySelected(duplicates, selection: selection).count }
+
+    #if DEBUG
+    /// Папка для автоматического теста на симуляторе.
+    func addTestFolderIfNeeded() async {
+        guard folders.isEmpty, let path = ProcessInfo.processInfo.environment["UITEST_FOLDER"] else { return }
+        folders.append(URL(fileURLWithPath: path))
+        await scan()
+    }
+    #endif
 
     /// Доступ к папке действует, пока приложение открыто.
     func add(_ url: URL) async {
@@ -88,13 +98,16 @@ final class FileCleaner {
         selection.subtract(gone)
         sort()
 
-        var lines = ["Удалено: \(Plural.ru(gone.count, "файл", "файла", "файлов")), \(bytes.asSize)."]
+        var lines: [String] = []
         if trashed > 0 {
             lines.append("В «Недавно удалённые» приложения «Файлы» попало: \(trashed). Очистите эту папку, чтобы освободить место.")
         }
         if changed > 0 { lines.append("Пропущено, потому что файлы изменились после проверки: \(changed).") }
         if failed > 0 { lines.append("Не удалось удалить: \(failed).") }
-        message = lines.joined(separator: "\n\n")
+        outcome = CleanOutcome(
+            title: gone.isEmpty ? "Ничего не удалено" : "Удалено: \(Plural.ru(gone.count, "файл", "файла", "файлов"))",
+            bytes: bytes, note: lines.joined(separator: "\n\n")
+        )
     }
 
     private func sort() {

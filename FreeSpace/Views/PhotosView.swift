@@ -1,107 +1,233 @@
 import SwiftUI
 
+extension PhotoCleaner.Category {
+    var title: String {
+        switch self {
+        case .similar: "Похожие снимки"
+        case .duplicates: "Точные копии"
+        case .screenshots: "Скриншоты"
+        case .recordings: "Записи экрана"
+        case .videos: "Большие видео"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .similar: "photo.stack.fill"
+        case .duplicates: "square.on.square.fill"
+        case .screenshots: "camera.viewfinder"
+        case .recordings: "record.circle"
+        case .videos: "video.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .similar: Theme.violet
+        case .duplicates: Theme.aqua
+        case .screenshots: Theme.amber
+        case .recordings: Theme.coral
+        case .videos: Theme.blue
+        }
+    }
+}
+
 struct PhotosView: View {
     @Bindable var cleaner: PhotoCleaner
-    @State private var isReviewing = false
+    @State private var outcome: CleanOutcome?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
-            List {
-                StorageSection()
-                switch cleaner.state {
-                case .idle: intro
-                case .denied: denied
-                case .scanning(let step, let fraction): scanning(step, fraction)
-                case .ready: results
+            ScrollView {
+                VStack(spacing: 18) {
+                    StorageRing(scan: scanFraction)
+                    switch cleaner.state {
+                    case .idle: intro
+                    case .denied: denied
+                    case .scanning(let step, _): scanning(step)
+                    case .ready: results
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+                .animation(.spring(duration: 0.5), value: cleaner.state == .ready)
+            }
+            .background(Backdrop())
+            .navigationTitle("FreeSpace")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .trashBar(cleaner)
+            .navigationDestination(for: PhotoCleaner.Category.self) { category in
+                if category.isGrouped {
+                    MediaGroupsView(cleaner: cleaner, category: category)
+                } else {
+                    MediaGridView(cleaner: cleaner, category: category)
                 }
             }
-            .navigationTitle("Фото и видео")
-            .safeAreaInset(edge: .bottom) {
-                SelectionBar(count: cleaner.selection.count, bytes: cleaner.selectedBytes) { isReviewing = true }
-            }
         }
-        .sheet(isPresented: $isReviewing) { MediaReviewView(cleaner: cleaner) }
-        .resultAlert(Binding(
-            get: { isReviewing ? nil : cleaner.message },
-            set: { cleaner.message = $0 }
-        ))
+        .sheet(isPresented: $cleaner.isReviewing) {
+            outcome = cleaner.outcome
+            cleaner.outcome = nil
+        } content: {
+            MediaReviewView(cleaner: cleaner)
+        }
+        .fullScreenCover(item: $outcome) { OutcomeView(outcome: $0) }
+    }
+
+    private var scanFraction: Double? {
+        if case .scanning(_, let fraction) = cleaner.state { fraction } else { nil }
     }
 
     private var intro: some View {
-        Section {
-            Text("Приложение найдёт копии, похожие снимки, скриншоты, записи экрана и большие видео. Удаляется только то, что вы подтвердите.")
-            Button("Проверить медиатеку") { Task { await cleaner.scan() } }
-        } footer: {
-            Text("Проверка идёт на iPhone. Снимки никуда не отправляются.")
+        VStack(spacing: 16) {
+            Text("Найду лишнее, решать будете вы").font(.title2.bold()).multilineTextAlignment(.center)
+            Text("Копии, похожие снимки, скриншоты, записи экрана и большие видео. Всё проверяется на iPhone и никуда не отправляется.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Button("Проверить медиатеку") { Task { await cleaner.scan() } }.buttonStyle(MainButtonStyle())
         }
+        .panel(padding: 20)
     }
 
     private var denied: some View {
-        Section {
-            Text("Нет доступа к фото. Откройте настройки и разрешите полный доступ.")
+        VStack(spacing: 14) {
+            Text("Нет доступа к фото").font(.title3.bold())
+            Text("Откройте настройки и разрешите полный доступ.").foregroundStyle(.secondary)
             settingsButton
-            Button("Проверить снова") { Task { await cleaner.scan() } }
+            Button("Проверить снова") { Task { await cleaner.scan() } }.buttonStyle(MainButtonStyle())
         }
+        .panel(padding: 20)
     }
 
-    private func scanning(_ step: String, _ fraction: Double) -> some View {
-        Section {
-            VStack(alignment: .leading) {
-                Text(step).monospacedDigit()
-                ProgressView(value: fraction)
-            }
-            Button("Остановить", role: .cancel) { cleaner.cancelScan() }
+    private func scanning(_ step: String) -> some View {
+        VStack(spacing: 14) {
+            Text(step).monospacedDigit().multilineTextAlignment(.center)
+            Button("Остановить") { cleaner.cancelScan() }.buttonStyle(SoftButtonStyle())
         }
+        .frame(maxWidth: .infinity)
+        .panel()
     }
 
     @ViewBuilder private var results: some View {
+        VStack(spacing: 4) {
+            Text("Найдено на \(cleaner.foundBytes.asSize)")
+                .font(.title.bold()).contentTransition(.numericText())
+            Text("Проверено снимков и видео: \(cleaner.itemCount)").font(.footnote).foregroundStyle(.secondary)
+        }
         if cleaner.isLimited {
-            Section {
-                Text("Вы открыли доступ только к части снимков, остальные не проверены.")
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Открыт доступ только к части снимков, остальные не проверены.")
                 settingsButton
             }
+            .panel()
         }
-        Section {
-            groupLink("Точные копии", "square.on.square", cleaner.duplicates,
-                      hint: "Файлы совпадают полностью. Лишние копии уже отмечены.")
-            groupLink("Похожие снимки", "photo.stack", cleaner.similar,
-                      hint: "Снято в течение минуты и выглядит почти одинаково. Проверьте каждую группу.")
-            gridLink("Скриншоты", "camera.viewfinder", cleaner.screenshots)
-            gridLink("Записи экрана", "record.circle", cleaner.screenRecordings)
-            gridLink("Видео больше 100 МБ", "video", cleaner.largeVideos)
-        } header: {
-            Text("Проверено: \(cleaner.itemCount)")
-        } footer: {
-            Text("Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
+        CategoryCard(cleaner: cleaner, category: .similar, isWide: true)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+            ForEach([PhotoCleaner.Category.duplicates, .screenshots, .recordings, .videos]) {
+                CategoryCard(cleaner: cleaner, category: $0)
+            }
         }
-        Section {
-            Button("Проверить заново") { Task { await cleaner.scan() } }
+        HStack {
+            Button("Проверить заново") { Task { await cleaner.scan() } }.buttonStyle(SoftButtonStyle())
+            if cleaner.hasReviewed {
+                Button("Вернуть просмотренные") { withAnimation { cleaner.showReviewedAgain() } }
+                    .buttonStyle(SoftButtonStyle(tint: Theme.amber))
+            }
         }
+        Text("Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
+            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
     }
 
     private var settingsButton: some View {
         Button("Открыть настройки") {
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         }
+        .buttonStyle(SoftButtonStyle())
+    }
+}
+
+extension View {
+    func trashBar(_ cleaner: PhotoCleaner) -> some View {
+        safeAreaInset(edge: .bottom) {
+            TrashBar(count: cleaner.markedCount, bytes: cleaner.markedBytes) { cleaner.isReviewing = true }
+                .animation(.spring(duration: 0.4), value: cleaner.markedCount)
+        }
+    }
+}
+
+/// Карточка раздела с веером из настоящих снимков.
+private struct CategoryCard: View {
+    let cleaner: PhotoCleaner
+    let category: PhotoCleaner.Category
+    var isWide = false
+
+    var body: some View {
+        let found = cleaner.candidates(category)
+        NavigationLink(value: category) {
+            Group {
+                if isWide {
+                    HStack {
+                        texts(found)
+                        Spacer(minLength: 8)
+                        fan(found, size: 84)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        fan(found, size: 58)
+                        texts(found)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .panel()
+            .overlay(alignment: .topTrailing) {
+                Circle().fill(category.tint).frame(width: 8, height: 8).padding(16).opacity(found.isEmpty || isWide ? 0 : 1)
+            }
+            .opacity(found.isEmpty ? 0.55 : 1)
+        }
+        .buttonStyle(CardPress())
+        .disabled(found.isEmpty)
     }
 
-    private func groupLink(_ title: String, _ icon: String, _ groups: [MediaGroup], hint: String) -> some View {
-        let extras = groups.flatMap(\.extras)
-        return NavigationLink {
-            MediaGroupsView(cleaner: cleaner, title: title, hint: hint, groups: groups)
-        } label: {
-            CategoryRow(title: title, icon: icon, count: extras.count, bytes: extras.reduce(0) { $0 + $1.bytes })
+    private func texts(_ found: [MediaItem]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(category.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+            if found.isEmpty {
+                Text("Разбирать нечего").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Text("\(found.count)").font(.title.bold()).foregroundStyle(category.tint)
+                    .contentTransition(.numericText())
+                Text(found.reduce(0) { $0 + $1.bytes }.asSize).font(.subheadline).foregroundStyle(.secondary)
+            }
         }
-        .disabled(groups.isEmpty)
+        .foregroundStyle(.white)
     }
 
-    private func gridLink(_ title: String, _ icon: String, _ items: [MediaItem]) -> some View {
-        NavigationLink {
-            MediaGridView(cleaner: cleaner, title: title, items: items)
-        } label: {
-            CategoryRow(title: title, icon: icon, count: items.count, bytes: items.reduce(0) { $0 + $1.bytes })
+    @ViewBuilder private func fan(_ found: [MediaItem], size: CGFloat) -> some View {
+        if found.isEmpty {
+            Image(systemName: category.icon).font(.system(size: size * 0.45)).foregroundStyle(category.tint)
+                .frame(width: size, height: size)
+        } else {
+            let top = Array(found.prefix(3))
+            ZStack {
+                ForEach(Array(top.enumerated()).reversed(), id: \.element.id) { i, item in
+                    Thumbnail(id: item.id)
+                        .frame(width: size, height: size)
+                        .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous).strokeBorder(.white.opacity(0.25)))
+                        .rotationEffect(.degrees(Double(i) * 9))
+                        .offset(x: CGFloat(i) * size * 0.28)
+                }
+            }
+            .padding(.trailing, CGFloat(top.count - 1) * size * 0.28 + 6)
         }
-        .disabled(items.isEmpty)
+    }
+}
+
+private struct CardPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(duration: 0.25), value: configuration.isPressed)
     }
 }

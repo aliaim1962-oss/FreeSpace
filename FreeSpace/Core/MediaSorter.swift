@@ -38,11 +38,12 @@ enum MediaSorter {
     }
 
     /// Каждое фото сравнивается с первым фото группы, поэтому группа не «расползается».
-    static func similar(_ items: [MediaItem], hashes: [String: UInt64]) -> [MediaGroup] {
+    /// `excluding`: лишние точные копии, их уже показывает другой раздел.
+    static func similar(_ items: [MediaItem], hashes: [String: UInt64], excluding: Set<String> = []) -> [MediaGroup] {
         var closed: [[MediaItem]] = []
         var open: [[MediaItem]] = []
         for photo in datedPhotos(items) {
-            guard let hash = hashes[photo.id] else { continue }
+            guard !excluding.contains(photo.id), let hash = hashes[photo.id] else { continue }
             let date = photo.createdAt!
             closed += open.filter { date.timeIntervalSince($0[0].createdAt!) > similarWindow }
             open.removeAll { date.timeIntervalSince($0[0].createdAt!) > similarWindow }
