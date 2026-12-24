@@ -1,0 +1,65 @@
+name: Снимки для публикации
+on: push
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Демо-видео и файлы
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install imageio-ffmpeg
+          FF=$(/tmp/v/bin/python -c "import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())")
+          mkdir demo/video
+          make() { # файл, ширина, высота, секунды, Мбит/с, дата, название
+            "$FF" -v error -loop 1 -framerate 30 -i "demo/wide/$1.jpg" -f lavfi -i "anoisesrc=a=0.02:c=pink:r=44100" -t "$4" \
+              -vf "scale=-2:$3,crop=$2:$3:'(iw-ow)*t/$4':0,noise=alls=5:allf=t,format=yuv420p" \
+              -c:v libx264 -preset veryfast -b:v "$5M" -minrate "$5M" -maxrate "$5M" -bufsize "$5M" -x264-params nal-hrd=cbr \
+              -c:a aac -b:a 160k -metadata creation_time="$6" "demo/video/$7"
+          }
+          make waterfall 1080 1920 62 17 2026-08-14T09:20:00Z IMG_5001.MP4
+          make city 1080 1920 48 17 2026-12-21T16:10:00Z IMG_5002.MP4
+          make ocean 2160 3840 24 45 2026-07-22T08:00:00Z IMG_5003.MP4
+          for n in 09 11; do
+            "$FF" -v error -loop 1 -framerate 30 -i demo/first/uitest-screenshot$n.jpg -t 22 -vf "scale=886:-2,noise=alls=4:allf=t,format=yuv420p" \
+              -c:v libx264 -preset veryfast -b:v 9M -minrate 9M -maxrate 9M -bufsize 9M -x264-params nal-hrd=cbr -metadata creation_time="2026-09-${n}T10:00:00Z" demo/video/RPReplay_Final$n.mp4
+          done
+          ls -l demo/video
+          F="/tmp/Загрузки"; mkdir -p "$F"; cp demo/files/*.pdf "$F/"
+          cp "$F/Договор аренды.pdf" "$F/Договор аренды (1).pdf"
+          cp "$F/Презентация проекта.pdf" "$F/Презентация проекта (1).pdf"
+          cp demo/video/IMG_5002.MP4 "$F/Вечерний город.mp4"; cp demo/video/IMG_5002.MP4 "$F/Вечерний город (1).mp4"
+          cp demo/wide/ocean.jpg "$F/Обложка.jpg"; cp demo/wide/ocean.jpg "$F/Обложка (1).jpg"
+          mkfile 412m "$F/Исходники видео.zip"; mkfile 186m "$F/Фото из отпуска.zip"; mkfile 74m "$F/Драйвер принтера.dmg"
+          touch -t 202603101200 "$F"/*; touch -t 202609051200 "$F"/*"(1)"*
+      - name: Симулятор
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=sorted((k for k in d if '.iOS-' in k), key=lambda k:[int(n) for n in k.split('.iOS-')[1].split('-')])
+          print([x['udid'] for k in ios for x in d[k] if x['name'].endswith('Pro Max')][-1])")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" defaults write "Apple Global Domain" AppleLanguages -array ru
+          xcrun simctl spawn "$UDID" defaults write "Apple Global Domain" AppleLocale ru_RU
+          xcrun simctl shutdown "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState discharging --batteryLevel 100 --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4
+          xcrun simctl addmedia "$UDID" demo/first/*
+          xcrun simctl addmedia "$UDID" demo/second/*
+          for v in demo/video/*; do xcrun simctl addmedia "$UDID" "$v"; done
+      - name: Съёмка
+        run: |
+          xcodebuild test -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" \
+            -only-testing:UITests/DemoShots -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: В выпуск demo
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots
+          zip -qr screenshots.zip screenshots
+          gh release view demo >/dev/null 2>&1 || gh release create demo --prerelease --title "Снимки для публикации" --notes "Демо-медиатека, фото CC0."
+          gh release upload demo screenshots.zip --clobber
