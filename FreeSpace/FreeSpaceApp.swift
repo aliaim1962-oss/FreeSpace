@@ -4,6 +4,7 @@ import SwiftUI
 struct FreeSpaceApp: App {
     @State private var photos = PhotoCleaner()
     @State private var files = FileCleaner()
+    @AppStorage("didOnboard") private var didOnboard = false
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,9 @@ struct FreeSpaceApp: App {
             .tint(Theme.aqua)
             .fontDesign(.rounded)
             .preferredColorScheme(.dark)
+            .fullScreenCover(isPresented: Binding(get: { !didOnboard }, set: { didOnboard = !$0 })) {
+                OnboardingView { didOnboard = true }
+            }
         }
     }
 }

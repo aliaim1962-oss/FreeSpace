@@ -12,7 +12,7 @@ enum PhotoLibrary {
         var hashes: [String: UInt64] = [:]
     }
 
-    typealias Progress = @Sendable (_ step: String, _ fraction: Double) -> Void
+    typealias Progress = @Sendable (_ stage: ScanStage, _ detail: String, _ fraction: Double) -> Void
 
     // MARK: Проверка
 
@@ -26,7 +26,7 @@ enum PhotoLibrary {
         snapshot.items.reserveCapacity(total)
         for i in 0..<total {
             if Task.isCancelled { return snapshot }
-            if i % 100 == 0 { progress("Читаю медиатеку: \(i) из \(total)", Double(i) / Double(max(total, 1))) }
+            if i % 100 == 0 { progress(.read, "\(i) из \(total)", ScanStage.read.overall(i, of: total)) }
             autoreleasepool {
                 let asset = assets.object(at: i)
                 if asset.canPerform(.delete), let item = describe(asset) { snapshot.items.append(item) }
@@ -36,14 +36,14 @@ enum PhotoLibrary {
         let candidates = MediaSorter.duplicateCandidates(snapshot.items).flatMap { $0 }
         for (i, item) in candidates.enumerated() {
             if Task.isCancelled { return snapshot }
-            progress("Сверяю копии: \(i) из \(candidates.count)", Double(i) / Double(candidates.count))
+            progress(.compare, "\(i) из \(candidates.count)", ScanStage.compare.overall(i, of: candidates.count))
             if let asset = asset(item.id) { snapshot.digests[item.id] = await digest(asset) }
         }
 
         let photos = MediaSorter.similarCandidates(snapshot.items)
         for (i, item) in photos.enumerated() {
             if Task.isCancelled { return snapshot }
-            if i % 20 == 0 { progress("Ищу похожие: \(i) из \(photos.count)", Double(i) / Double(photos.count)) }
+            if i % 20 == 0 { progress(.similar, "\(i) из \(photos.count)", ScanStage.similar.overall(i, of: photos.count)) }
             autoreleasepool {
                 if let asset = asset(item.id) { snapshot.hashes[item.id] = perceptualHash(asset) }
             }

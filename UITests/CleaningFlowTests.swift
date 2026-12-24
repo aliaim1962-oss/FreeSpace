@@ -8,14 +8,35 @@ final class CleaningFlowTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func testPhotos() {
+        app.launchArguments = ["-didOnboard", "NO"]
         app.launch()
+        XCTAssertTrue(app.buttons["Дальше"].waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 3)
+        snap("00-welcome-1")
+        app.buttons["Дальше"].tap()
+        Thread.sleep(forTimeInterval: 1.8)
+        snap("00-welcome-2")
+        app.buttons["Дальше"].tap()
+        XCTAssertTrue(app.buttons["Начать"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        snap("00-welcome-3")
+        app.buttons["Начать"].tap()
+        // Аргумент запуска перекрывает сохранённую настройку, поэтому дальше знакомство отключаем явно.
+        app.terminate()
+        app.launchArguments = ["-didOnboard", "YES"]
+        app.launch()
+        Thread.sleep(forTimeInterval: 1.5)
         snap("01-start")
         app.buttons["Проверить медиатеку"].tap()
         let allow = springboard.buttons["Allow Full Access"]
         if allow.waitForExistence(timeout: 15) { allow.tap() }
+        for i in 1...6 {
+            snap("01-scan-\(i)")
+            Thread.sleep(forTimeInterval: 0.15)
+        }
         waitForResults()
         snap("02-results")
-        XCTAssertTrue(button(containing: "Проверить: 1,").exists, "Заранее отмечена только лишняя копия")
+        XCTAssertTrue(button(containing: "Корзина: 1,").exists, "Заранее отмечена только лишняя копия")
 
         // Похожие: решённая группа исчезает.
         button(containing: "Похожие снимки").tap()
@@ -32,7 +53,7 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Проверить медиатеку"].tap()
         waitForResults()
         XCTAssertFalse(button(containing: "Похожие снимки").isEnabled)
-        XCTAssertTrue(button(containing: "Проверить: 3,").exists)
+        XCTAssertTrue(button(containing: "Корзина: 3,").exists)
 
         // Скриншоты: билет не отмечается.
         app.swipeUp()
@@ -54,7 +75,7 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Готово"].tap()
 
         // Удаление.
-        button(containing: "Проверить: 5,").tap()
+        button(containing: "Корзина: 5,").tap()
         let delete = button(containing: "Удалить 5")
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
         snap("06-review")
@@ -64,7 +85,7 @@ final class CleaningFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         snap("07-done")
         app.buttons["Понятно"].tap()
-        XCTAssertFalse(button(containing: "Проверить: ").waitForExistence(timeout: 2))
+        XCTAssertFalse(button(containing: "Корзина: ").waitForExistence(timeout: 2))
 
         swipeWholeLibrary()
 
@@ -130,6 +151,7 @@ final class CleaningFlowTests: XCTestCase {
     func testFiles() {
         let folder = "/tmp/freespace-ui"
         app.launchEnvironment["UITEST_FOLDER"] = folder
+        app.launchArguments = ["-didOnboard", "YES"]
         app.launch()
         app.tabBars.buttons["Файлы"].tap()
         let copies = button(containing: "Точные копии")
@@ -148,7 +170,7 @@ final class CleaningFlowTests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
         done.tap()
 
-        button(containing: "Проверить: 1,").tap()
+        button(containing: "Корзина: 1,").tap()
         button(containing: "Удалить 1,").tap()
         app.alerts.buttons["Да, удалить"].tap()
         XCTAssertTrue(app.staticTexts["Удалено: 1 файл"].waitForExistence(timeout: 15))

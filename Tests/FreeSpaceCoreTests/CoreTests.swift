@@ -134,6 +134,20 @@ final class MediaTests: XCTestCase {
         XCTAssertNil(months.last!.start)
     }
 
+    func testScanProgressNeverGoesBack() {
+        var last = -1.0
+        for stage in ScanStage.allCases {
+            for done in 0...10 {
+                let value = stage.overall(done, of: 10)
+                XCTAssertGreaterThanOrEqual(value, last)
+                last = value
+            }
+        }
+        XCTAssertEqual(last, 1)
+        XCTAssertEqual(ScanStage.read.overall(0, of: 0), 0)
+        XCTAssertEqual(ScanStage.compare.overall(5, of: 0), ScanStage.compare.overall(0, of: 10))
+    }
+
     func testCategories() {
         var rec = MediaItem(id: "rec", kind: .video, bytes: 5); rec.isScreenRecording = true
         let big = MediaItem(id: "big", kind: .video, bytes: 300_000_000)

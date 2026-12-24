@@ -14,7 +14,7 @@ struct CleanOutcome: Identifiable, Equatable {
 final class PhotoCleaner {
     enum State: Equatable {
         case idle, denied, ready
-        case scanning(step: String, fraction: Double)
+        case scanning(stage: ScanStage, detail: String, fraction: Double)
     }
 
     enum Category: String, CaseIterable, Identifiable {
@@ -82,7 +82,7 @@ final class PhotoCleaner {
     func scan() async {
         if case .scanning = state { return }
         pickTask?.cancel()
-        state = .scanning(step: "Жду разрешения на доступ к фото", fraction: 0)
+        state = .scanning(stage: .read, detail: "жду разрешения", fraction: 0)
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else {
             state = .denied
@@ -90,8 +90,8 @@ final class PhotoCleaner {
         }
         isLimited = status == .limited
 
-        let progress: PhotoLibrary.Progress = { [weak self] step, fraction in
-            Task { @MainActor [weak self] in self?.report(step, fraction) }
+        let progress: PhotoLibrary.Progress = { [weak self] stage, detail, fraction in
+            Task { @MainActor [weak self] in self?.report(stage, detail, fraction) }
         }
         let task = Task.detached(priority: .userInitiated) {
             await PhotoLibrary.scan(progress: progress)
@@ -103,6 +103,9 @@ final class PhotoCleaner {
             state = snapshot.items.isEmpty ? .idle : .ready
             return
         }
+        // Шкала плавно доходит до 100% и только потом сменяется результатом.
+        state = .scanning(stage: .similar, detail: "готово", fraction: 1)
+        try? await Task.sleep(for: .seconds(1.2))
         snapshot = result
         // При доступе к части снимков остальные не видны, но решения по ним терять нельзя.
         if isLimited {
@@ -262,8 +265,10 @@ final class PhotoCleaner {
 
     // MARK: Внутреннее
 
-    private func report(_ step: String, _ fraction: Double) {
-        if case .scanning = state { state = .scanning(step: step, fraction: fraction) }
+    private func report(_ stage: ScanStage, _ detail: String, _ fraction: Double) {
+        // Сообщения могут прийти не по порядку, а шкала назад идти не должна.
+        guard case .scanning(let oldStage, _, let old) = state, old < 1, stage >= oldStage, fraction >= old else { return }
+        state = .scanning(stage: stage, detail: detail, fraction: fraction)
     }
 
     private func sort() {

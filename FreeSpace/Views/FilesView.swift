@@ -279,7 +279,7 @@ struct FileReviewView: View {
                 .padding(16)
             }
             .background(Backdrop())
-            .navigationTitle("Удалить отмеченное?")
+            .navigationTitle("Корзина")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Назад") { dismiss() } }

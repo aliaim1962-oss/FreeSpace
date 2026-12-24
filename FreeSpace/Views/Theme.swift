@@ -101,63 +101,6 @@ struct Checkmark: View {
     }
 }
 
-/// Кольцо памяти. Во время проверки показывает её ход.
-struct StorageRing: View {
-    /// nil: показать занятое место.
-    let scan: Double?
-    @State private var storage: DeviceStorage?
-    @State private var shown = 0.0
-    @State private var spin = false
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(Color.white.opacity(0.07), lineWidth: 20)
-            Circle()
-                .trim(from: 0, to: max(0.01, scan ?? shown))
-                .stroke(AngularGradient(colors: [Theme.blue, Theme.aqua, Theme.mint], center: .center,
-                                        startAngle: .degrees(-15), endAngle: .degrees(345)),
-                        style: StrokeStyle(lineWidth: 20, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .shadow(color: Theme.aqua.opacity(0.45), radius: 14)
-            if scan != nil, !reduceMotion {
-                Circle()
-                    .trim(from: 0, to: 0.12)
-                    .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .padding(-18)
-                    .rotationEffect(.degrees(spin ? 360 : 0))
-                    .onAppear { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { spin = true } }
-                    .onDisappear { spin = false }
-            }
-            VStack(spacing: 2) {
-                if let scan {
-                    Text("\(Int(scan * 100))%").font(.system(size: 46, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text("проверяю").foregroundStyle(.secondary)
-                } else if let storage {
-                    Text(storage.free.asSize).font(.system(size: 34, weight: .bold, design: .rounded))
-                        .contentTransition(.numericText())
-                    Text("свободно из \(storage.total.asSize)").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(28)
-        .frame(width: 250, height: 250)
-        .animation(.easeOut(duration: 0.3), value: scan)
-        .onAppear(perform: update)
-        .onChange(of: phase) { update() }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func update() {
-        storage = .current()
-        guard let storage, storage.total > 0 else { return }
-        withAnimation(reduceMotion ? nil : .spring(duration: 1.2, bounce: 0.15)) {
-            shown = Double(storage.used) / Double(storage.total)
-        }
-    }
-}
-
 /// Плавающая кнопка с отмеченным.
 struct TrashBar: View {
     let count: Int
@@ -169,7 +112,7 @@ struct TrashBar: View {
             Button(action: action) {
                 HStack(spacing: 10) {
                     Image(systemName: "trash.fill").symbolEffect(.bounce, value: count)
-                    Text("Проверить: \(count), \(bytes.asSize)").contentTransition(.numericText())
+                    Text("Корзина: \(count), \(bytes.asSize)").contentTransition(.numericText())
                 }
             }
             .buttonStyle(MainButtonStyle(danger: true))

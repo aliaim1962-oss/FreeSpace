@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension ScanStage {
+    var title: String {
+        switch self {
+        case .read: "Читаю медиатеку"
+        case .compare: "Сверяю копии"
+        case .similar: "Ищу похожие снимки"
+        }
+    }
+}
+
 extension PhotoCleaner.Category {
     var title: String {
         switch self {
@@ -21,6 +31,16 @@ extension PhotoCleaner.Category {
         }
     }
 
+    var hint: String {
+        switch self {
+        case .similar: "Почти одинаковые кадры"
+        case .duplicates: "Один и тот же файл"
+        case .screenshots: "Снимки экрана"
+        case .recordings: "Видео с экрана"
+        case .videos: "Больше 100 МБ"
+        }
+    }
+
     var tint: Color {
         switch self {
         case .similar: Theme.violet
@@ -35,6 +55,7 @@ extension PhotoCleaner.Category {
 struct PhotosView: View {
     @Bindable var cleaner: PhotoCleaner
     @State private var outcome: CleanOutcome?
+    @State private var isShowingHelp = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -45,7 +66,7 @@ struct PhotosView: View {
                     switch cleaner.state {
                     case .idle: intro
                     case .denied: denied
-                    case .scanning(let step, _): scanning(step)
+                    case .scanning(let stage, let detail, let fraction): scanning(stage, detail, fraction)
                     case .ready: results
                     }
                 }
@@ -57,6 +78,10 @@ struct PhotosView: View {
             .navigationTitle("FreeSpace")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                Button { isShowingHelp = true } label: { Image(systemName: "questionmark") }
+                    .accessibilityLabel("Как это работает")
+            }
             .trashBar(cleaner)
             .navigationDestination(for: PhotoCleaner.Category.self) { category in
                 if category.isGrouped {
@@ -72,11 +97,12 @@ struct PhotosView: View {
         } content: {
             MediaReviewView(cleaner: cleaner)
         }
+        .sheet(isPresented: $isShowingHelp) { OnboardingView { isShowingHelp = false } }
         .fullScreenCover(item: $outcome) { OutcomeView(outcome: $0) }
     }
 
     private var scanFraction: Double? {
-        if case .scanning(_, let fraction) = cleaner.state { fraction } else { nil }
+        if case .scanning(_, _, let fraction) = cleaner.state { fraction } else { nil }
     }
 
     private var intro: some View {
@@ -99,20 +125,36 @@ struct PhotosView: View {
         .panel(padding: 20)
     }
 
-    private func scanning(_ step: String) -> some View {
-        VStack(spacing: 14) {
-            Text(step).monospacedDigit().multilineTextAlignment(.center)
+    private func scanning(_ stage: ScanStage, _ detail: String, _ fraction: Double) -> some View {
+        VStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(ScanStage.allCases, id: \.self) { item in
+                    let isDone = item < stage || fraction >= 1
+                    let isCurrent = item == stage && !isDone
+                    HStack(spacing: 12) {
+                        Image(systemName: isDone ? "checkmark.circle.fill" : (isCurrent ? "circle.dotted" : "circle"))
+                            .font(.title3)
+                            .foregroundStyle(isDone ? Theme.mint : (isCurrent ? Theme.aqua : Color.white.opacity(0.3)))
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(item.title).fontWeight(isCurrent ? .semibold : .regular)
+                        Spacer()
+                        if isCurrent { Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
+                    }
+                    .opacity(isDone || isCurrent ? 1 : 0.5)
+                }
+            }
+            .animation(.smooth(duration: 0.4), value: stage)
+            .panel(padding: 20)
             Button("Остановить") { cleaner.cancelScan() }.buttonStyle(SoftButtonStyle())
         }
-        .frame(maxWidth: .infinity)
-        .panel()
     }
 
     @ViewBuilder private var results: some View {
         VStack(spacing: 4) {
             Text("Найдено на \(cleaner.foundBytes.asSize)")
                 .font(.title.bold()).contentTransition(.numericText())
-            Text("Проверено снимков и видео: \(cleaner.itemCount)").font(.footnote).foregroundStyle(.secondary)
+            Text("Проверено снимков и видео: \(cleaner.itemCount). Удалится только то, что вы подтвердите в корзине.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         if cleaner.isLimited {
             VStack(alignment: .leading, spacing: 10) {
@@ -121,7 +163,9 @@ struct PhotosView: View {
             }
             .panel()
         }
+        heading("Просмотреть всё самому")
         swipeCard
+        heading("Приложение нашло")
         CategoryCard(cleaner: cleaner, category: .similar, isWide: true)
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
             ForEach([PhotoCleaner.Category.duplicates, .screenshots, .recordings, .videos]) {
@@ -137,6 +181,11 @@ struct PhotosView: View {
         }
         Text("Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6).padding(.bottom, -8)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var swipeCard: some View {
@@ -198,7 +247,7 @@ private struct CategoryCard: View {
                         fan(found, size: 58)
                         texts(found)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 152, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: 172, alignment: .topLeading)
                 }
             }
             .panel()
@@ -214,6 +263,7 @@ private struct CategoryCard: View {
     private func texts(_ found: [MediaItem]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(category.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+            Text(category.hint).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             if found.isEmpty {
                 Text("Разбирать нечего").font(.subheadline).foregroundStyle(.secondary)
             } else {
