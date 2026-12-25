@@ -36,8 +36,26 @@ jobs:
           git worktree add /tmp/old 47af558
           for v in old new; do
             D=$PWD; [ $v = old ] && D=/tmp/old
-            rm -f $D/UITests/*.swift; cp bench/BenchTests.swift $D/UITests/
-            (while true; do ps -axo rss,comm | grep 'FreeSpace.app/FreeSpace$' | awk '{print $1}'; sleep 0.3; done > /tmp/rss-$v) & W=$!
-            (cd $D && xcodebuild test -configuration Release -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E 'BENCH|error:|passed|failed' | sed "s/^/$v: /")
-            kill $W; echo "BENCH $v peak MB: $(($(sort -n /tmp/rss-$v | tail -1) / 1024))"
+            python3 bench/patch.py $D
+            (cd $D && xcodebuild -quiet build -configuration Release -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" -derivedDataPath /tmp/dd-$v CODE_SIGNING_ALLOWED=NO)
+            xcrun simctl install "$UDID" /tmp/dd-$v/Build/Products/Release-iphonesimulator/FreeSpace.app
+            xcrun simctl privacy "$UDID" grant photos app.freespace.cleaner
+            DATA=$(xcrun simctl get_app_container "$UDID" app.freespace.cleaner data); LOG="$DATA/Documents/bench.txt"; mkdir -p "$DATA/Documents"; rm -f "$LOG"
+            for run in 1 2; do
+              : > /tmp/rss
+              xcrun simctl launch "$UDID" app.freespace.cleaner -didOnboard YES -benchScan YES
+              for i in $(seq 1 1200); do
+                ps -axo rss,comm | grep 'FreeSpace.app/FreeSpace$' | awk '{print $1}' >> /tmp/rss
+                [ "$(grep -c end "$LOG" 2>/dev/null)" = "$run" ] && break; sleep 0.5
+              done
+              echo "BENCH $v run $run peak MB $(($(sort -n /tmp/rss | tail -1) / 1024))"
+              sleep 5; xcrun simctl terminate "$UDID" app.freespace.cleaner
+            done
+            python3 -c "
+          import sys
+          prev=None
+          for l in open(sys.argv[2]):
+              t,n=l.split(); t=float(t)
+              if prev and prev[1]!='end': print('BENCH',sys.argv[1],prev[1],round(t-prev[0],2))
+              prev=(t,n)" $v "$LOG"
           done
