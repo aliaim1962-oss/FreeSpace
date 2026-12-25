@@ -1,0 +1,43 @@
+name: Замер скорости
+on: push
+jobs:
+  bench:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Лица
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow scikit-image pooch
+          /tmp/v/bin/python - <<'P'
+          from skimage import data
+          from PIL import Image, ImageFilter
+          i=Image.fromarray(data.astronaut()).resize((1024,1024)); i.save('/tmp/sharp.png'); i.filter(ImageFilter.GaussianBlur(4)).save('/tmp/blur.png')
+          i.transpose(Image.ROTATE_90).crop((0,0,300,300)).save('/tmp/noface.png')
+          P
+          mkdir /tmp/f && cp bench/face.swift /tmp/f/main.swift
+          xcrun swiftc -O -o /tmp/face /tmp/f/main.swift FreeSpace/Core/ShotQuality.swift FreeSpace/Services/ShotAnalyzer.swift
+          /tmp/face /tmp/sharp.png /tmp/blur.png /tmp/noface.png
+      - name: Медиатека
+        run: |
+          /tmp/v/bin/python bench/make.py; du -sh /tmp/lib
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=sorted((k for k in d if '.iOS-' in k), key=lambda k:[int(n) for n in k.split('.iOS-')[1].split('-')])
+          print([x['udid'] for k in ios for x in d[k] if 'iPhone' in x['name']][-1])")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+          time (ls /tmp/lib/*.jpg | xargs -n 100 xcrun simctl addmedia "$UDID")
+          sleep 60
+      - name: Замер
+        run: |
+          git worktree add /tmp/old 47af558
+          for v in old new; do
+            D=$PWD; [ $v = old ] && D=/tmp/old
+            rm -f $D/UITests/*.swift; cp bench/BenchTests.swift $D/UITests/
+            (while true; do ps -axo rss,comm | grep 'FreeSpace.app/FreeSpace$' | awk '{print $1}'; sleep 0.3; done > /tmp/rss-$v) & W=$!
+            (cd $D && xcodebuild test -configuration Release -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E 'BENCH|error:|passed|failed' | sed "s/^/$v: /")
+            kill $W; echo "BENCH $v peak MB: $(($(sort -n /tmp/rss-$v | tail -1) / 1024))"
+          done
