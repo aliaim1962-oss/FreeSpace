@@ -39,7 +39,10 @@ enum MediaSorter {
 
     /// Каждое фото сравнивается с первым фото группы, поэтому группа не «расползается».
     /// `excluding`: лишние точные копии, их уже показывает другой раздел.
-    static func similar(_ items: [MediaItem], hashes: [String: UInt64], excluding: Set<String> = []) -> [MediaGroup] {
+    static func similar(
+        _ items: [MediaItem], hashes: [String: UInt64], excluding: Set<String> = [],
+        quality: [String: ShotQuality] = [:], chosen: Set<String> = []
+    ) -> [MediaGroup] {
         var closed: [[MediaItem]] = []
         var open: [[MediaItem]] = []
         for photo in datedPhotos(items) {
@@ -55,7 +58,7 @@ enum MediaSorter {
                 open.append([photo])
             }
         }
-        return (closed + open).compactMap { MediaGroup($0) }.sorted(by: biggestFirst)
+        return (closed + open).compactMap { MediaGroup($0, quality: quality, chosen: chosen) }.sorted(by: biggestFirst)
     }
 
     static func screenshots(_ items: [MediaItem]) -> [MediaItem] {

@@ -1,6 +1,6 @@
 /// Этапы проверки медиатеки. Вместе дают одну шкалу, которая не идёт назад.
 enum ScanStage: Int, CaseIterable, Comparable, Sendable {
-    case read, compare, similar
+    case read, compare, similar, best
 
     /// Доля общей шкалы, с которой начинается этап.
     private var start: Double {
@@ -8,6 +8,7 @@ enum ScanStage: Int, CaseIterable, Comparable, Sendable {
         case .read: 0
         case .compare: 0.4
         case .similar: 0.6
+        case .best: 0.75
         }
     }
 

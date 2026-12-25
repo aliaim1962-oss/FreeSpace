@@ -51,6 +51,7 @@ final class PhotoCleaner {
     private var pickTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
     private let storeURL = URL.applicationSupportDirectory.appending(path: "review.json")
+    private let cacheURL = URL.cachesDirectory.appending(path: "scan.plist")
     private var review: ReviewState
 
     init() { review = ReviewState.load(storeURL) }
@@ -93,8 +94,8 @@ final class PhotoCleaner {
         let progress: PhotoLibrary.Progress = { [weak self] stage, detail, fraction in
             Task { @MainActor [weak self] in self?.report(stage, detail, fraction) }
         }
-        let task = Task.detached(priority: .userInitiated) {
-            await PhotoLibrary.scan(progress: progress)
+        let task = Task.detached(priority: .userInitiated) { [cacheURL] in
+            await PhotoLibrary.scan(cacheURL: cacheURL, progress: progress)
         }
         scanTask = task
         let result = await task.value
@@ -104,7 +105,7 @@ final class PhotoCleaner {
             return
         }
         // Шкала плавно доходит до 100% и только потом сменяется результатом.
-        state = .scanning(stage: .similar, detail: "готово", fraction: 1)
+        state = .scanning(stage: .best, detail: "готово", fraction: 1)
         try? await Task.sleep(for: .seconds(1.6))
         snapshot = result
         // При доступе к части снимков остальные не видны, но решения по ним терять нельзя.
@@ -135,6 +136,17 @@ final class PhotoCleaner {
 
     func mark(_ ids: [String], _ on: Bool) {
         if on { review.marked.formUnion(ids) } else { review.marked.subtract(ids) }
+        refresh()
+        save()
+    }
+
+    /// Человек не согласен с выбором приложения.
+    func chooseBest(_ id: String, in group: MediaGroup) {
+        review.choose(id, in: group)
+        // Группа остаётся на своём месте, меняется только лучший кадр.
+        allGroups[.similar] = allGroups[.similar]?.map {
+            $0.id == group.id ? MediaGroup($0.items, quality: snapshot.quality, chosen: review.chosen) ?? $0 : $0
+        }
         refresh()
         save()
     }
@@ -316,7 +328,8 @@ final class PhotoCleaner {
         let copies = Set(duplicates.flatMap(\.extras).map(\.id))
         allGroups = [
             .duplicates: duplicates,
-            .similar: MediaSorter.similar(media, hashes: snapshot.hashes, excluding: copies)
+            .similar: MediaSorter.similar(media, hashes: snapshot.hashes, excluding: copies,
+                                          quality: snapshot.quality, chosen: review.chosen)
         ]
         allItems = [
             .screenshots: MediaSorter.screenshots(media),
@@ -329,7 +342,8 @@ final class PhotoCleaner {
     private func refresh() {
         groups = allGroups.mapValues { review.pending($0) }
         items = allItems.mapValues { review.pending($0) }
-        library = review.pending(snapshot.items).filter { !review.marked.contains($0.id) }
+        // Вызывается на каждый свайп, поэтому вся медиатека просматривается один раз.
+        library = snapshot.items.filter { !review.decided.contains($0.id) && !review.marked.contains($0.id) }
     }
 
     private func save() {

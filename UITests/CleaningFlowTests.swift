@@ -41,7 +41,11 @@ final class CleaningFlowTests: XCTestCase {
         // Похожие: решённая группа исчезает.
         button(containing: "Похожие снимки").tap()
         XCTAssertTrue(app.buttons["Оставить лучшее"].waitForExistence(timeout: 10))
+        // Первый кадр размыт, но его файл самый тяжёлый.
+        XCTAssertTrue(app.staticTexts["Лучший: самый резкий"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
         snap("03-similar")
+        compareShots()
         app.buttons["Оставить лучшее"].tap()
         XCTAssertTrue(app.staticTexts["Всё разобрано"].waitForExistence(timeout: 10))
         back()
@@ -91,6 +95,25 @@ final class CleaningFlowTests: XCTestCase {
 
         app.tabBars.buttons["Приложения"].tap()
         snap("11-apps")
+    }
+
+    /// Человек не соглашается с выбором приложения.
+    private func compareShots() {
+        app.buttons["Посмотреть"].firstMatch.tap()
+        let choose = app.buttons["Сделать лучшим"]
+        XCTAssertTrue(app.buttons["Этот кадр останется"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("03-similar-best")
+        app.swipeLeft()
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("03-similar-other")
+        choose.tap()
+        XCTAssertTrue(app.staticTexts["Лучший кадр выбрали вы"].waitForExistence(timeout: 5))
+        app.buttons["Готово"].tap()
+        XCTAssertTrue(app.staticTexts["Лучший кадр выбрали вы"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        snap("03-similar-chosen")
     }
 
     /// Осталось 9 неразобранных: запись экрана (самая новая), копия фото, сжатое видео и 6 снимков симулятора.

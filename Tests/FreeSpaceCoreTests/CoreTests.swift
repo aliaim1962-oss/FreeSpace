@@ -29,6 +29,133 @@ final class MediaTests: XCTestCase {
         XCTAssertNil(MediaGroup([photo("one")]))
     }
 
+    func shot(_ sharp: Double, light: Double = 1, faces: Int = 0, face: Double = 0, eyes: Double = 0) -> ShotQuality {
+        ShotQuality(sharpness: sharp, light: light, faces: faces, faceQuality: face, eyes: eyes)
+    }
+
+    func testBestShotIsSharpNotHeavy() {
+        let items = [photo("blurred", bytes: 9000), photo("sharp"), photo("soft")]
+        let group = MediaGroup(items, quality: ["blurred": shot(3), "sharp": shot(10), "soft": shot(7)])!
+        XCTAssertEqual(group.keeper.id, "sharp")
+        XCTAssertEqual(group.reason, .sharpness)
+        XCTAssertEqual(group.id, "blurred", "id группы не зависит от лучшего кадра")
+    }
+
+    func testOpenEyesBeatSlightlySharperShot() {
+        let q = ["closed": shot(10, faces: 1, face: 0.5, eyes: 0), "open": shot(9, faces: 1, face: 0.5, eyes: 1)]
+        let group = MediaGroup([photo("closed", bytes: 9000), photo("open")], quality: q)!
+        XCTAssertEqual(group.keeper.id, "open")
+        XCTAssertEqual(group.reason, .eyes)
+        // Один из двоих отвернулся.
+        let two = ["one": shot(10, faces: 1, face: 0.5, eyes: 1), "both": shot(10, faces: 2, face: 0.5, eyes: 1)]
+        XCTAssertEqual(MediaGroup([photo("one", bytes: 9000), photo("both")], quality: two)!.keeper.id, "both")
+    }
+
+    func testEqualShotsFallBackToSize() {
+        let group = MediaGroup([photo("a"), photo("b", bytes: 2000)], quality: ["a": shot(10), "b": shot(9.9)])!
+        XCTAssertEqual(group.keeper.id, "b")
+        XCTAssertEqual(group.reason, .alike)
+        // Без измерений хотя бы одного кадра приложение ничего не утверждает.
+        let unknown = MediaGroup([photo("a"), photo("b", bytes: 2000)], quality: ["a": shot(10)])!
+        XCTAssertEqual(unknown.keeper.id, "b")
+        XCTAssertNil(unknown.reason)
+    }
+
+    func testPersonalChoiceBeatsQuality() {
+        var fav = photo("fav"); fav.isFavorite = true
+        let q = ["fav": shot(1), "sharp": shot(10)]
+        XCTAssertEqual(MediaGroup([fav, photo("sharp")], quality: q)!.reason, .favorite)
+        let group = MediaGroup([fav, photo("sharp")], quality: q, chosen: ["sharp"])!
+        XCTAssertEqual(group.keeper.id, "sharp")
+        XCTAssertEqual(group.reason, .chosen)
+        // Из двух избранных берётся более резкий.
+        var fav2 = photo("fav2"); fav2.isFavorite = true
+        XCTAssertEqual(MediaGroup([fav, fav2], quality: ["fav": shot(1), "fav2": shot(10)])!.keeper.id, "fav2")
+    }
+
+    func testSmallCopyNeverWins() {
+        let q = ["original": shot(5), "small": shot(10)]
+        let group = MediaGroup([photo("original", w: 400), photo("small", w: 100)], quality: q)!
+        XCTAssertEqual(group.keeper.id, "original")
+        XCTAssertEqual(group.reason, .resolution)
+    }
+
+    func testChoosingAnotherBestShot() throws {
+        let group = MediaGroup([photo("a"), photo("b"), photo("c")])!
+        var state = ReviewState()
+        state.marked = ["b", "c"]
+        state.choose("a", in: group)
+        state.choose("b", in: group)
+        XCTAssertEqual(state.chosen, ["b"])
+        XCTAssertEqual(state.marked, ["c"])
+        let restored = try JSONDecoder().decode(ReviewState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(restored, state)
+        state.prune(existing: ["a"])
+        XCTAssertTrue(state.chosen.isEmpty)
+    }
+
+    func testSharpnessAndLight() {
+        let w = 240, h = 240
+        func measure(_ pixel: (Int, Int) -> Int) -> (Double, Double) {
+            let gray = (0..<(w * h)).map { UInt8(pixel($0 % w, $0 / w)) }
+            return gray.withUnsafeBufferPointer {
+                (ShotQuality.sharpness(gray: $0, width: w, height: h), ShotQuality.light(gray: $0))
+            }
+        }
+        let crisp = measure { x, _ in (x / 10) % 2 == 0 ? 60 : 180 }
+        let blurred = measure { x, _ in let t = x % 20; return 60 + (t < 10 ? t : 20 - t) * 12 }
+        let flat = measure { _, _ in 120 }
+        // Чёткий предмет на гладком фоне остаётся чётким.
+        let portrait = measure { x, y in x > 70 && x < 170 && y > 60 && y < 180 ? ((x / 10) % 2 == 0 ? 60 : 180) : 120 }
+        XCTAssertGreaterThan(crisp.0, blurred.0 * 2)
+        XCTAssertEqual(flat.0, 0)
+        XCTAssertGreaterThan(portrait.0, blurred.0 * 1.5)
+        XCTAssertEqual(crisp.1, 1)
+        XCTAssertEqual(measure { x, _ in x < 120 ? 255 : 100 }.1, 0.5, accuracy: 0.01)
+    }
+
+    func testEyeOpenness() {
+        func eye(_ ratio: Double, turned: Double = 0) -> Double {
+            ShotQuality.eyeOpenness((0..<16).map { i in
+                let a = Double(i) / 16 * 2 * Double.pi
+                let x = cos(a) * 10, y = sin(a) * 10 * ratio
+                return (x * cos(turned) - y * sin(turned), x * sin(turned) + y * cos(turned))
+            })
+        }
+        XCTAssertEqual(eye(0.05), 0)
+        XCTAssertEqual(eye(0.35), 1)
+        XCTAssertEqual(eye(0.2, turned: 0.6), eye(0.2), accuracy: 0.01)
+        XCTAssertEqual(ShotQuality.eyeOpenness([]), 0)
+    }
+
+    func testCacheIsUsedOnlyForUnchangedPhotos() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var cache = ScanCache()
+        cache.put(photo("a"), modifiedAt: t0)
+        cache.put(photo("unknown", bytes: 0), modifiedAt: t0)
+        cache.put(photo("undated"), modifiedAt: nil)
+        cache.setDigest("d", for: "a"); cache.setHash(.max, for: "a"); cache.setQuality(shot(3), for: "a")
+        cache.setHash(1, for: "missing")
+        cache.save(url)
+        var loaded = ScanCache.load(url)
+        XCTAssertEqual(Set(loaded.entries.keys), ["a"])
+        let entry = loaded.entry("a", modifiedAt: t0)!
+        XCTAssertEqual(entry.item, photo("a"))
+        XCTAssertEqual(entry.digest, "d")
+        XCTAssertEqual(entry.hash, .max)
+        XCTAssertEqual(entry.quality, shot(3))
+        XCTAssertNil(loaded.entry("a", modifiedAt: t0.addingTimeInterval(1)))
+        XCTAssertNil(loaded.entry("a", modifiedAt: nil))
+        // Снимок изменили: старая контрольная сумма не должна остаться.
+        loaded.put(photo("a"), modifiedAt: t0.addingTimeInterval(1))
+        XCTAssertNil(loaded.entries["a"]!.digest)
+        loaded.prune(existing: [])
+        XCTAssertTrue(loaded.entries.isEmpty)
+        try? Data("мусор".utf8).write(to: url)
+        XCTAssertTrue(ScanCache.load(url).entries.isEmpty)
+    }
+
     func testSafeSelectionNeverTakesKeeperFavoriteEditedOrRaw() {
         var f1 = photo("f1"); f1.isFavorite = true
         var f2 = photo("f2", at: 1); f2.isFavorite = true

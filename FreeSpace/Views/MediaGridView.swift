@@ -102,6 +102,8 @@ struct MediaTile: View {
     let cleaner: PhotoCleaner
     let item: MediaItem
     var isBest = false
+    /// Вместо обычного просмотра, например для сравнения кадров.
+    var onPreview: (() -> Void)?
     @State private var isPreviewing = false
 
     private var isMarked: Bool { cleaner.isMarked(item.id) }
@@ -137,7 +139,7 @@ struct MediaTile: View {
         .accessibilityLabel(item.kind == .video ? "Видео" : "Фото")
         .accessibilityValue(isMarked ? "Выбрано для удаления" : "Не выбрано")
         .overlay(alignment: .bottomTrailing) {
-            Button { isPreviewing = true } label: {
+            Button { if let onPreview { onPreview() } else { isPreviewing = true } } label: {
                 Image(systemName: item.kind == .video ? "play.fill" : "magnifyingglass")
                     .font(.footnote.bold())
                     .foregroundStyle(.white)

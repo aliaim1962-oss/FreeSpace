@@ -331,7 +331,7 @@ private struct DeckCard: View {
     }
 
     private func load(_ size: CGSize) {
-        guard let asset = PhotoLibrary.asset(item.id) else { return }
+        guard let asset = PhotoLibrary.knownAsset(item.id) else { return }
         let options = PHImageRequestOptions()
         options.deliveryMode = image == nil ? .opportunistic : .highQualityFormat
         options.isNetworkAccessAllowed = true

@@ -10,6 +10,8 @@ struct ReviewState: Codable, Equatable, Sendable {
     var notes: [String: String] = [:]
     /// Видео, которые человек решил не сжимать.
     var keptOriginals: Set<String> = []
+    /// Кадры, которые человек сам назвал лучшими среди похожих.
+    var chosen: Set<String> = []
 
     init() {}
 
@@ -20,6 +22,7 @@ struct ReviewState: Codable, Equatable, Sendable {
         decided = try box.decodeIfPresent(Set<String>.self, forKey: .decided) ?? []
         notes = try box.decodeIfPresent([String: String].self, forKey: .notes) ?? [:]
         keptOriginals = try box.decodeIfPresent(Set<String>.self, forKey: .keptOriginals) ?? []
+        chosen = try box.decodeIfPresent(Set<String>.self, forKey: .chosen) ?? []
     }
 
     /// Группа ждёт решения, пока в ней есть хотя бы один непросмотренный снимок.
@@ -41,6 +44,13 @@ struct ReviewState: Codable, Equatable, Sendable {
         marked.remove(id)
     }
 
+    /// Человек выбрал другой лучший кадр. В группе он один и удаляться не должен.
+    mutating func choose(_ id: String, in group: MediaGroup) {
+        chosen.subtract(group.items.map(\.id))
+        chosen.insert(id)
+        marked.remove(id)
+    }
+
     mutating func finish(_ group: MediaGroup) { decided.formUnion(group.items.map(\.id)) }
 
     /// Убирает записи о снимках, которых больше нет.
@@ -48,6 +58,7 @@ struct ReviewState: Codable, Equatable, Sendable {
         marked.formIntersection(existing)
         decided.formIntersection(existing)
         keptOriginals.formIntersection(existing)
+        chosen.formIntersection(existing)
         notes = notes.filter { existing.contains($0.key) }
     }
 

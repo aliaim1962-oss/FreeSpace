@@ -4,6 +4,12 @@ import SwiftUI
 struct MediaGroupsView: View {
     let cleaner: PhotoCleaner
     let category: PhotoCleaner.Category
+    @State private var comparison: Comparison?
+
+    private struct Comparison: Identifiable {
+        let group: String, item: String
+        var id: String { item }
+    }
 
     private var groups: [MediaGroup] { cleaner.groups[category] ?? [] }
 
@@ -16,7 +22,7 @@ struct MediaGroupsView: View {
                         .padding(.top, 60)
                 } else {
                     Text(category == .similar
-                         ? "Снято в течение минуты и выглядит почти одинаково. Решите по каждой группе, и она исчезнет из списка."
+                         ? "Лучший кадр выбран по резкости, лицам, открытым глазам и свету. Не согласны? Нажмите на лупу и выберите другой."
                          : "Файлы совпадают полностью, лишние копии уже отмечены.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -33,23 +39,31 @@ struct MediaGroupsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .trashBar(cleaner)
         .sensoryFeedback(.impact, trigger: groups.count)
+        .sheet(item: $comparison) { ShotCompareView(cleaner: cleaner, groupID: $0.group, current: $0.item) }
     }
 
     private func card(_ group: MediaGroup) -> some View {
         let marked = group.items.filter { cleaner.isMarked($0.id) }.count
         return VStack(alignment: .leading, spacing: 12) {
-            if let date = group.keeper.createdAt {
-                Text(date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                if let date = group.keeper.createdAt {
+                    Text(date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if category == .similar, let reason = group.reason {
+                    Label(reason.title, systemImage: "sparkles").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
+                }
             }
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                LazyHStack(spacing: 8) {
                     ForEach(group.items) { item in
-                        MediaTile(cleaner: cleaner, item: item, isBest: item.id == group.keeper.id)
+                        MediaTile(cleaner: cleaner, item: item, isBest: item.id == group.keeper.id,
+                                  onPreview: category == .similar ? { comparison = Comparison(group: group.id, item: item.id) } : nil)
                             .frame(width: 150, height: 150)
                     }
                 }
             }
             .scrollIndicators(.hidden)
+            .frame(height: 150)
             HStack(spacing: 8) {
                 if marked == 0 {
                     Button("Оставить лучшее") { solve { cleaner.keepBest(group) } }.buttonStyle(SoftButtonStyle())

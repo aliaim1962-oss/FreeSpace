@@ -6,6 +6,7 @@ extension ScanStage {
         case .read: "Читаю медиатеку"
         case .compare: "Сверяю копии"
         case .similar: "Ищу похожие снимки"
+        case .best: "Выбираю лучшие кадры"
         }
     }
 }

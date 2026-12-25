@@ -5,6 +5,7 @@ import SwiftUI
 struct Thumbnail: View {
     let id: String
     @State private var image: UIImage?
+    @State private var request: PHImageRequestID?
 
     var body: some View {
         ZStack {
@@ -12,14 +13,19 @@ struct Thumbnail: View {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
         }
         .onAppear(perform: load)
+        // При быстрой прокрутке картинки, которые уже ушли с экрана, не загружаются.
+        .onDisappear {
+            if let request { PHImageManager.default().cancelImageRequest(request) }
+            request = nil
+        }
     }
 
     private func load() {
-        guard image == nil, let asset = PhotoLibrary.asset(id) else { return }
+        guard request == nil, let asset = PhotoLibrary.knownAsset(id) else { return }
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast
-        PHImageManager.default().requestImage(
+        request = PHImageManager.default().requestImage(
             for: asset, targetSize: CGSize(width: 330, height: 330), contentMode: .aspectFill, options: options
         ) { result, _ in
             if let result { image = result }
