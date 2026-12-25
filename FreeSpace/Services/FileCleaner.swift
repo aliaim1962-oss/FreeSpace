@@ -99,14 +99,17 @@ final class FileCleaner {
         sort()
 
         var lines: [String] = []
-        if trashed > 0 {
-            lines.append("В «Недавно удалённые» приложения «Файлы» попало: \(trashed). Очистите эту папку, чтобы освободить место.")
-        }
         if changed > 0 { lines.append("Пропущено, потому что файлы изменились после проверки: \(changed).") }
         if failed > 0 { lines.append("Не удалось удалить: \(failed).") }
         outcome = CleanOutcome(
             title: gone.isEmpty ? "Ничего не удалено" : "Удалено: \(Plural.ru(gone.count, "файл", "файла", "файлов"))",
-            bytes: bytes, note: lines.joined(separator: "\n\n")
+            bytes: bytes, isPending: trashed > 0,
+            steps: trashed == 0 ? [] : [
+                CleanOutcome.Step(title: "Откройте приложение «Файлы»"),
+                CleanOutcome.Step(title: "Очистите «Недавно удалённые»",
+                                  detail: "Там файлов: \(trashed). Пока папка не очищена, их можно вернуть.")
+            ],
+            note: lines.joined(separator: "\n\n")
         )
     }
 

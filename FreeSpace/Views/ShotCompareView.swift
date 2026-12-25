@@ -4,14 +4,14 @@ import SwiftUI
 extension ShotQuality.Reason {
     var title: String {
         switch self {
-        case .chosen: "Лучший кадр выбрали вы"
-        case .favorite: "Лучший: он в избранном"
-        case .edited: "Лучший: вы его редактировали"
-        case .resolution: "Лучший: самый большой размер"
-        case .eyes: "Лучший: глаза открыты"
-        case .face: "Лучший: удачнее получилось лицо"
-        case .sharpness: "Лучший: самый резкий"
-        case .light: "Лучший: удачнее свет"
+        case .chosen: "Лучший выбрали вы"
+        case .favorite: "Он в избранном"
+        case .edited: "Вы его редактировали"
+        case .resolution: "Самый большой размер"
+        case .eyes: "Глаза открыты"
+        case .face: "Удачнее лицо"
+        case .sharpness: "Самый резкий"
+        case .light: "Удачнее свет"
         case .alike: "Кадры почти одинаковы"
         }
     }
@@ -39,10 +39,10 @@ struct ShotCompareView: View {
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     VStack(spacing: 12) {
                         Text(isBest ? group.reason?.title ?? "Лучший кадр" : "Листайте, чтобы сравнить")
-                            .font(.headline).foregroundStyle(isBest ? Theme.mint : .secondary)
+                            .font(.headline).foregroundStyle(isBest ? Theme.mint : Theme.soft)
                         if isBest {
                             Label("Этот кадр останется", systemImage: "checkmark.circle.fill")
-                                .font(.headline).foregroundStyle(.secondary).frame(minHeight: 54)
+                                .font(.headline).foregroundStyle(Theme.soft).frame(minHeight: 54)
                         } else {
                             Button("Сделать лучшим") {
                                 withAnimation { cleaner.chooseBest(current, in: group) }

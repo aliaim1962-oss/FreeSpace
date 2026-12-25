@@ -35,13 +35,14 @@ struct SwipeDeckView: View {
                 summary.transition(.opacity)
             } else {
                 VStack(spacing: 14) {
-                    header
+                    header.zIndex(1)
                     deck
                     if queue[index].kind == .video { VideoControls(video: video) }
                     if index < 2 {
-                        Text(isZoomed ? "Двойное касание вернёт обычный размер" : "Вправо оставить, влево удалить. Двойное касание увеличивает.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        Text(isZoomed ? "Двойное касание вернёт обычный размер" : "Двойное касание увеличивает снимок")
+                            .font(.subheadline).foregroundStyle(Theme.soft)
                     }
+                    basket
                     controls
                 }
             }
@@ -63,11 +64,15 @@ struct SwipeDeckView: View {
     private var header: some View {
         VStack(spacing: 10) {
             HStack {
-                Button("Закончить") { finish() }.buttonStyle(SoftButtonStyle())
+                Button("Готово") { finish() }.buttonStyle(SoftButtonStyle())
                 Spacer()
-                Text("\(index + 1) из \(queue.count)").monospacedDigit().foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    Text("\(index + 1) из \(queue.count)").font(.headline)
+                    Text("осталось \(queue.count - index)").font(.subheadline).foregroundStyle(Theme.soft)
+                }
+                .monospacedDigit()
                 Spacer()
-                Button("Отменить") { undo() }
+                Button { undo() } label: { Label("Вернуть", systemImage: "arrow.uturn.backward") }
                     .buttonStyle(SoftButtonStyle(tint: Theme.amber))
                     .disabled(index == 0 || isFlying)
                     .opacity(index == 0 ? 0.35 : 1)
@@ -87,7 +92,7 @@ struct SwipeDeckView: View {
                         .overlay { if isTop { stamps } }
                         .scaleEffect(1 - CGFloat(depth) * 0.05)
                         .offset(y: CGFloat(depth) * 14)
-                        .offset(isTop ? drag : .zero)
+                        .offset(isTop ? CGSize(width: drag.width, height: drag.height * 0.3) : .zero)
                         .rotationEffect(.degrees(isTop && !reduceMotion ? Double(drag.width) / 22 : 0), anchor: .bottom)
                         .transition(.identity)
                 }
@@ -96,7 +101,10 @@ struct SwipeDeckView: View {
             .onTapGesture(count: 2) { toggleZoom() }
             .gesture(dragGesture(in: geo.size).simultaneously(with: pinchGesture(in: geo.size)))
         }
+        .padding(.top, 12)
         .padding(.bottom, 24)
+        // Повёрнутая карточка не заходит на шапку, но по бокам уезжает за край экрана.
+        .mask { Rectangle().padding(.horizontal, -40).padding(.bottom, -40) }
         .onChange(of: isDragging) {
             // Сработает и тогда, когда iOS прервала жест.
             if !isDragging, !isFlying { withAnimation(.spring(duration: 0.35, bounce: 0.35)) { drag = .zero } }
@@ -104,28 +112,58 @@ struct SwipeDeckView: View {
     }
 
     private var stamps: some View {
-        ZStack {
-            stamp("Удалить", Theme.coral).opacity(min(1, max(0, -drag.width / threshold)))
-            stamp("Оставить", Theme.mint).opacity(min(1, max(0, drag.width / threshold)))
+        let remove = min(1, max(0, -drag.width / threshold)), keep = min(1, max(0, drag.width / threshold))
+        return ZStack {
+            wash(Theme.coral).opacity(remove)
+            wash(Theme.mint).opacity(keep)
+            // Метка стоит с той стороны, которая дольше остаётся на экране.
+            stamp("В корзину", "trash", Theme.danger, .white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).opacity(remove)
+            stamp("Оставить", "checkmark", Theme.mint, Theme.night)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).opacity(keep)
         }
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func stamp(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.largeTitle.bold())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 22)
+    private func wash(_ color: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return shape.fill(color.opacity(0.22)).overlay(shape.strokeBorder(color, lineWidth: 4))
+    }
+
+    private func stamp(_ text: String, _ icon: String, _ color: Color, _ textColor: Color) -> some View {
+        Label(text, systemImage: icon)
+            .font(.title2.bold())
+            .foregroundStyle(textColor)
+            .padding(.horizontal, 20)
             .padding(.vertical, 10)
             .background(color, in: Capsule())
+            .padding(24)
+    }
+
+    private var basket: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "trash").foregroundStyle(Theme.coral)
+            Text("В корзине \(cleaner.markedCount)")
+            if cleaner.markedBytes > 0 {
+                Text("освободится \(cleaner.markedBytes.asSize)").foregroundStyle(Theme.mint)
+            }
+        }
+        .font(.headline)
+        .contentTransition(.numericText())
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .accessibilityElement(children: .combine)
     }
 
     private var controls: some View {
         HStack(spacing: 12) {
-            Button { fly(delete: true) } label: { Label("Удалить", systemImage: "arrow.left") }
-                .buttonStyle(MainButtonStyle(danger: true))
-            Button { fly(delete: false) } label: { Label("Оставить", systemImage: "heart.fill") }
-                .buttonStyle(MainButtonStyle())
+            Button { fly(delete: true) } label: { Label("В корзину", systemImage: "arrow.left") }
+                .buttonStyle(MainButtonStyle(danger: true, height: 68, radius: 26))
+            Button { fly(delete: false) } label: {
+                HStack(spacing: 8) { Text("Оставить"); Image(systemName: "arrow.right") }
+            }
+            .buttonStyle(MainButtonStyle(height: 68, radius: 26))
         }
         .disabled(isFlying)
     }
@@ -137,16 +175,16 @@ struct SwipeDeckView: View {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 64)).foregroundStyle(Theme.main)
             Text(index >= queue.count ? "Всё разобрано" : "Разобрано \(index) из \(queue.count)").font(.title.bold())
             HStack(spacing: 12) {
-                tally(deleted, "на удаление", Theme.coral)
+                tally(deleted, "в корзине", Theme.coral)
                 tally(session.count - deleted, "оставлено", Theme.mint)
             }
             Text(deleted > 0
                  ? "Пока ничего не удалено. Посмотрите отмеченное ещё раз и подтвердите."
                  : "Просмотренное больше не будет предлагаться.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).foregroundStyle(Theme.soft)
             Spacer()
             if deleted > 0 {
-                Button("Проверить отмеченное") {
+                Button("Открыть корзину") {
                     cleaner.wantsReview = true
                     dismiss()
                 }
@@ -166,7 +204,7 @@ struct SwipeDeckView: View {
     private func tally(_ count: Int, _ label: String, _ tint: Color) -> some View {
         VStack(spacing: 2) {
             Text("\(count)").font(.system(size: 40, weight: .bold, design: .rounded)).foregroundStyle(tint)
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(Theme.soft)
         }
         .frame(maxWidth: .infinity)
         .panel()

@@ -6,8 +6,6 @@ import UniformTypeIdentifiers
 struct FilesView: View {
     @Bindable var cleaner: FileCleaner
     @State private var isPicking = false
-    @State private var isReviewing = false
-    @State private var outcome: CleanOutcome?
 
     private enum Kind: String, CaseIterable, Identifiable {
         case duplicates, large, archives
@@ -45,17 +43,16 @@ struct FilesView: View {
                     } else if cleaner.hasScanned && !cleaner.folders.isEmpty {
                         ForEach(Kind.allCases) { row($0) }
                         Text("Проверено файлов: \(cleaner.itemCount). Лишние копии уже отмечены. Файлы, которые есть только в iCloud, пропущены.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Theme.soft)
                     }
                 }
                 .padding(16)
             }
             .background(Backdrop())
-            .navigationTitle("Файлы")
+            .screenTitle("Файлы")
             .navigationDestination(for: String.self) { id in
                 if let kind = Kind(rawValue: id) { list(kind) }
             }
-            .safeAreaInset(edge: .bottom) { trashBar }
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             switch result {
@@ -63,13 +60,6 @@ struct FilesView: View {
             case .failure(let error): cleaner.message = error.localizedDescription
             }
         }
-        .sheet(isPresented: $isReviewing) {
-            outcome = cleaner.outcome
-            cleaner.outcome = nil
-        } content: {
-            FileReviewView(cleaner: cleaner)
-        }
-        .fullScreenCover(item: $outcome) { OutcomeView(outcome: $0) }
         .alert("Папка", isPresented: Binding(
             get: { cleaner.message != nil }, set: { if !$0 { cleaner.message = nil } }
         )) {
@@ -82,17 +72,12 @@ struct FilesView: View {
         #endif
     }
 
-    private var trashBar: some View {
-        TrashBar(count: cleaner.selection.count, bytes: cleaner.selectedBytes) { isReviewing = true }
-            .animation(.spring(duration: 0.4), value: cleaner.selection.count)
-    }
-
     private var foldersPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             if cleaner.folders.isEmpty {
                 Text("Какую папку проверить?").font(.title2.bold())
                 Text("iOS показывает приложению только те папки, которые вы выбрали. Начните с «Загрузок».")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.soft)
                 Button("Выбрать папку") { isPicking = true }.buttonStyle(MainButtonStyle())
             } else {
                 ForEach(cleaner.folders, id: \.self) { folder in
@@ -100,7 +85,7 @@ struct FilesView: View {
                         Label(folder.lastPathComponent, systemImage: "folder.fill")
                         Spacer()
                         Button { Task { await cleaner.remove(folder) } } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.soft)
                                 .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
@@ -134,7 +119,7 @@ struct FilesView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(kind.title).font(.headline)
                     Text(found.isEmpty ? "Ничего не нашлось" : found.reduce(0) { $0 + $1.bytes }.asSize)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(Theme.soft)
                 }
                 Spacer()
                 if !found.isEmpty { Text("\(found.count)").font(.title2.bold()).foregroundStyle(kind.tint) }
@@ -150,18 +135,13 @@ struct FilesView: View {
     private func list(_ kind: Kind) -> some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                Text("Нажмите на картинку, чтобы открыть файл. Нажмите на название, чтобы отметить.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text(kind == .duplicates
+                     ? "Лишние копии уже в корзине. Самый старый файл останется."
+                     : "Нажмите на картинку, чтобы открыть файл. Нажмите на название, чтобы отметить.")
+                    .font(.callout).foregroundStyle(Theme.soft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if kind == .duplicates {
-                    ForEach(cleaner.duplicates) { group in
-                        VStack(spacing: 14) {
-                            ForEach(group.items) { item in
-                                FileRow(cleaner: cleaner, item: item, neighbours: group.items,
-                                        isOriginal: item.id == group.items[0].id)
-                            }
-                        }
-                        .panel()
-                    }
+                    ForEach(cleaner.duplicates) { FileGroupCard(cleaner: cleaner, group: $0) }
                 } else {
                     let found = files(kind)
                     ForEach(found) { FileRow(cleaner: cleaner, item: $0, neighbours: found).panel() }
@@ -170,10 +150,69 @@ struct FilesView: View {
             .padding(16)
         }
         .background(Backdrop())
-        .safeAreaInset(edge: .bottom) { trashBar }
-        .navigationTitle(kind.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .screenTitle(kind.title, files(kind).isEmpty ? nil
+            : "\(Plural.ru(files(kind).count, "файл", "файла", "файлов")), \(files(kind).reduce(0) { $0 + $1.bytes }.asSize)")
     }
+}
+
+/// Одинаковые файлы: сверху имя и просмотр, ниже все копии с датами.
+private struct FileGroupCard: View {
+    let cleaner: FileCleaner
+    let group: FileGroup
+    @State private var preview: URL?
+
+    var body: some View {
+        let original = group.items[0]
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                FileThumbnail(url: original.url, size: 52)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(original.name).font(.headline).lineLimit(2)
+                    Text("\(original.bytes.asSize), папка «\(original.folder)»").font(.subheadline).foregroundStyle(Theme.soft)
+                }
+                Spacer(minLength: 4)
+                Button("Открыть") { preview = original.url }.buttonStyle(SoftButtonStyle())
+                    .accessibilityLabel("Открыть \(original.name)")
+            }
+            Divider().overlay(Theme.line).padding(.top, 10).padding(.bottom, 4)
+            ForEach(group.items) { row($0, original) }
+        }
+        .padding(.bottom, -8)
+        .panel(padding: 14)
+        .quickLookPreview($preview, in: group.items.map(\.url))
+    }
+
+    private func row(_ item: FileItem, _ original: FileItem) -> some View {
+        let isMarked = cleaner.selection.contains(item.id), isOriginal = item.id == original.id
+        return Button { withAnimation(.spring(duration: 0.3)) { cleaner.toggle(item.id) } } label: {
+            HStack(spacing: 10) {
+                Text(title(item, original)).font(.callout).foregroundStyle(isOriginal ? .white : Theme.soft)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                if isMarked {
+                    Text("В корзине").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.rose)
+                } else {
+                    Text("Останется").font(.subheadline.bold()).foregroundStyle(Theme.night)
+                        .padding(.horizontal, 11).padding(.vertical, 4).background(Theme.mint, in: Capsule())
+                }
+                if isMarked || !isOriginal { Checkmark(isOn: isMarked) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isMarked ? "Выбрано для удаления" : "Останется")
+    }
+
+    private func title(_ item: FileItem, _ original: FileItem) -> String {
+        let date = item.modifiedAt.map { "от \($0.asDay)" } ?? "без даты"
+        if item.id == original.id { return date.prefix(1).uppercased() + date.dropFirst() }
+        return "Копия \(date)" + (item.folder == original.folder ? "" : ", папка «\(item.folder)»")
+    }
+}
+
+private extension FileItem {
+    var folder: String { url.deletingLastPathComponent().lastPathComponent }
 }
 
 /// Картинка открывает файл, остальная строка ставит отметку.
@@ -182,7 +221,6 @@ struct FileRow: View {
     let item: FileItem
     /// Между этими файлами можно листать в просмотре.
     let neighbours: [FileItem]
-    var isOriginal = false
     @State private var preview: URL?
 
     private var isSelected: Bool { cleaner.selection.contains(item.id) }
@@ -207,10 +245,7 @@ struct FileRow: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Text(details).font(.caption).foregroundStyle(.secondary)
-                        if isOriginal {
-                            Text("Самый старый, советую оставить").font(.caption).foregroundStyle(Theme.mint)
-                        }
+                        Text(details).font(.subheadline).foregroundStyle(Theme.soft)
                     }
                     Spacer(minLength: 4)
                     Checkmark(isOn: isSelected)
@@ -224,14 +259,14 @@ struct FileRow: View {
     }
 
     private var details: String {
-        let folder = item.url.deletingLastPathComponent().lastPathComponent
-        let date = item.modifiedAt.map { ", " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""
-        return "\(item.bytes.asSize), папка «\(folder)»\(date)"
+        let date = item.modifiedAt.map { ", " + $0.asDay } ?? ""
+        return "\(item.bytes.asSize), папка «\(item.folder)»\(date)"
     }
 }
 
 private struct FileThumbnail: View {
     let url: URL
+    var size: CGFloat = 64
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
 
@@ -241,10 +276,10 @@ private struct FileThumbnail: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "doc.fill").font(.title2).foregroundStyle(.secondary)
+                Image(systemName: "doc.fill").font(.title2).foregroundStyle(Theme.soft)
             }
         }
-        .frame(width: 64, height: 64)
+        .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .task(id: url) {
             let request = QLThumbnailGenerator.Request(
@@ -252,60 +287,5 @@ private struct FileThumbnail: View {
             )
             image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
         }
-    }
-}
-
-struct FileReviewView: View {
-    let cleaner: FileCleaner
-    @State private var shown: [FileItem] = []
-    @State private var isConfirming = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Файлы могут удалиться безвозвратно.", systemImage: "exclamationmark.triangle.fill")
-                            .font(.headline)
-                        if cleaner.groupsLosingEverything > 0 {
-                            Text("Групп, где не останется ни одной копии: \(cleaner.groupsLosingEverything)")
-                        }
-                    }
-                    .foregroundStyle(Theme.coral)
-                    .panel()
-                    ForEach(shown) { FileRow(cleaner: cleaner, item: $0, neighbours: shown).panel() }
-                }
-                .padding(16)
-            }
-            .background(Backdrop())
-            .navigationTitle("Корзина")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Назад") { dismiss() } }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button("Удалить \(cleaner.selection.count), \(cleaner.selectedBytes.asSize)") { isConfirming = true }
-                    .buttonStyle(MainButtonStyle(danger: true))
-                    .disabled(cleaner.selection.isEmpty || cleaner.isDeleting)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 8)
-            }
-            .alert("Удалить \(Plural.ru(cleaner.selection.count, "файл", "файла", "файлов"))?", isPresented: $isConfirming) {
-                Button("Да, удалить", role: .destructive) {
-                    Task {
-                        await cleaner.deleteSelected()
-                        dismiss()
-                    }
-                }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Будет удалено \(cleaner.selectedBytes.asSize). Вернуть файлы может не получиться.")
-            }
-        }
-        .fontDesign(.rounded)
-        .preferredColorScheme(.dark)
-        .interactiveDismissDisabled(cleaner.isDeleting)
-        .onAppear { if shown.isEmpty { shown = cleaner.selectedItems } }
     }
 }

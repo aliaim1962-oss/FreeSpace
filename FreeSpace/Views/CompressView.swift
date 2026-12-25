@@ -31,7 +31,7 @@ struct CompressListView: View {
                         ForEach(VideoPlan.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    Text(plan.hint).font(.subheadline).foregroundStyle(.secondary)
+                    Text(plan.hint).font(.subheadline).foregroundStyle(Theme.soft)
                 }
                 .panel()
                 if videos.isEmpty {
@@ -42,7 +42,7 @@ struct CompressListView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Можно освободить около \(videos.reduce(0) { $0 + $1.saving }.asSize)").font(.title2.bold())
                         Text("Выберите видео. Перед заменой вы сравните его с оригиналом.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Theme.soft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
@@ -51,14 +51,13 @@ struct CompressListView: View {
                             .buttonStyle(.plain)
                     }
                     Text("Замедленные, киноэффект и отредактированные видео сюда не попадают: при сжатии они потеряли бы свои настройки.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(Theme.soft)
                 }
             }
             .padding(16)
         }
         .background(Backdrop())
-        .navigationTitle("Сжать видео")
-        .navigationBarTitleDisplayMode(.inline)
+        .screenTitle("Сжать видео")
         .fullScreenCover(item: $session, onDismiss: {
             outcome = cleaner.outcome
             cleaner.outcome = nil
@@ -75,13 +74,13 @@ struct CompressListView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Освободит около \(saving.asSize)").font(.headline)
                 Text("Сейчас \(item.bytes.asSize), \(Duration.seconds(item.duration).formatted(.time(pattern: .minuteSecond)))")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Theme.soft)
                 if let date = item.createdAt {
-                    Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                    Text(date.formatted(date: .abbreviated, time: .omitted)).font(.subheadline).foregroundStyle(Theme.soft)
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").foregroundStyle(Theme.soft)
         }
         .foregroundStyle(.white)
         .panel(padding: 12)
@@ -118,13 +117,13 @@ struct CompressView: View {
                 TickRing(progress: value, isActive: !reduceMotion)
                 VStack(spacing: 2) {
                     RollingPercent(value: value).font(.system(size: 52, weight: .bold, design: .rounded))
-                    Text("сжимаю").foregroundStyle(.secondary)
+                    Text("сжимаю").foregroundStyle(Theme.soft)
                 }
             }
             .frame(width: 260, height: 260)
             .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: value)
             Text("Не сворачивайте приложение").font(.title3.bold())
-            Text("Оригинал пока не меняется.").foregroundStyle(.secondary)
+            Text("Оригинал пока не меняется.").foregroundStyle(Theme.soft)
             Spacer()
             Button("Отмена") { dismiss() }.buttonStyle(SoftButtonStyle())
         }
@@ -180,7 +179,7 @@ struct CompressView: View {
 
     private func size(_ title: String, _ bytes: Int64, _ tint: Color) -> some View {
         VStack(spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(Theme.soft)
             Text(bytes.asSize).font(.headline).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity)
@@ -192,7 +191,7 @@ struct CompressView: View {
             Spacer()
             Image(systemName: "film.stack").font(.system(size: 60)).foregroundStyle(Theme.amber)
             Text("Видео не изменилось").font(.title2.bold())
-            Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text(text).multilineTextAlignment(.center).foregroundStyle(Theme.soft)
             Spacer()
             Button("Больше не предлагать") {
                 cleaner.skipCompression(session.item.id)
