@@ -36,14 +36,15 @@ enum ShotAnalyzer {
         }
         #endif
         // Если поиск лиц не сработал, кадр нельзя честно сравнить с другими.
-        guard (try? handler.perform([landmarks])) != nil, (try? handler.perform([capture])) != nil else { return nil }
-
+        guard (try? handler.perform([capture])) != nil else { return nil }
         let size = CGSize(width: width, height: height)
-        func isLarge(_ face: VNFaceObservation) -> Bool { face.boundingBox.width * size.width >= minFaceSide }
-        let faces = (landmarks.results ?? []).filter(isLarge)
-        guard !faces.isEmpty else { return result }
+        let found = (capture.results ?? []).filter { $0.boundingBox.width * size.width >= minFaceSide }
+        guard !found.isEmpty else { return result }
+        // Глаза ищем только на найденных лицах, второй раз весь кадр не просматривается.
+        landmarks.inputFaceObservations = found
+        guard (try? handler.perform([landmarks])) != nil, let faces = landmarks.results, !faces.isEmpty else { return nil }
         result.faces = faces.count
-        let grades = (capture.results ?? []).filter(isLarge).compactMap(\.faceCaptureQuality).map(Double.init)
+        let grades = found.compactMap(\.faceCaptureQuality).map(Double.init)
         if !grades.isEmpty { result.faceQuality = grades.reduce(0, +) / Double(grades.count) }
         result.eyes = faces.reduce(0) { $0 + eyes($1, size) } / Double(faces.count)
         return result

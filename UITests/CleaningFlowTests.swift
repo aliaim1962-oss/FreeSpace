@@ -101,7 +101,7 @@ final class CleaningFlowTests: XCTestCase {
     private func compareShots() {
         app.buttons["Посмотреть"].firstMatch.tap()
         let choose = app.buttons["Сделать лучшим"]
-        XCTAssertTrue(app.buttons["Этот кадр останется"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Этот кадр останется"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1.5)
         snap("03-similar-best")
         app.swipeLeft()

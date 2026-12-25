@@ -266,7 +266,7 @@ enum PhotoLibrary {
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .exact
         options.isNetworkAccessAllowed = false
-        let side = 1600.0, scale = min(1, side / Double(max(asset.pixelWidth, asset.pixelHeight, 1)))
+        let side = 1280.0, scale = min(1, side / Double(max(asset.pixelWidth, asset.pixelHeight, 1)))
         let size = CGSize(width: (Double(asset.pixelWidth) * scale).rounded(), height: (Double(asset.pixelHeight) * scale).rounded())
         var image: UIImage?
         PHImageManager.default().requestImage(for: asset, targetSize: size, contentMode: .aspectFit, options: options) { result, info in
