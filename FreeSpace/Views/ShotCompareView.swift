@@ -40,11 +40,15 @@ struct ShotCompareView: View {
                     VStack(spacing: 12) {
                         Text(isBest ? group.reason?.title ?? "Лучший кадр" : "Листайте, чтобы сравнить")
                             .font(.headline).foregroundStyle(isBest ? Theme.mint : .secondary)
-                        Button(isBest ? "Этот кадр останется" : "Сделать лучшим") {
-                            withAnimation { cleaner.chooseBest(current, in: group) }
+                        if isBest {
+                            Label("Этот кадр останется", systemImage: "checkmark.circle.fill")
+                                .font(.headline).foregroundStyle(.secondary).frame(minHeight: 54)
+                        } else {
+                            Button("Сделать лучшим") {
+                                withAnimation { cleaner.chooseBest(current, in: group) }
+                            }
+                            .buttonStyle(MainButtonStyle())
                         }
-                        .buttonStyle(MainButtonStyle())
-                        .disabled(isBest)
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
