@@ -74,7 +74,7 @@ struct StorageCard: View {
             Circle().fill(part.tint).frame(width: 10, height: 10)
             Text(part.title)
             Spacer(minLength: 8)
-            Text(part.bytes.asSize).fontWeight(.semibold).monospacedDigit()
+            Text(part.bytes.asSize).fontWeight(.semibold).monospacedDigit().fixedSize()
         }
         .font(.callout)
         .accessibilityElement(children: .combine)
@@ -89,6 +89,6 @@ struct StorageCard: View {
             return "Фото и видео посчитаны по размеру оригиналов. Их больше, чем занято на iPhone, значит, часть хранится только в iCloud."
         }
         return (isLimited ? "Фото и видео, к которым нет доступа, попали в прочее. " : "")
-            + "Прочее iPhone приложениям не раскрывает. Посмотреть самому: «Настройки», «Основные», «Хранилище iPhone»."
+            + "Что внутри прочего, iPhone приложениям не показывает. Посмотреть самому: «Настройки», «Основные», «Хранилище iPhone»."
     }
 }
