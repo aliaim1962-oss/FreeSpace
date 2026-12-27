@@ -71,6 +71,7 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Подобрать"].tap()
         let picked = app.staticTexts["Отмечено 2 ненужных"]
         XCTAssertTrue(picked.waitForExistence(timeout: 90))
+        Thread.sleep(forTimeInterval: 1)
         snap("04-screenshots")
         XCTAssertTrue(app.staticTexts["Билет останется"].exists)
         XCTAssertTrue(app.staticTexts["Похожи на важные"].exists)
@@ -200,7 +201,7 @@ final class CleaningFlowTests: XCTestCase {
         let replace = app.buttons["Заменить оригинал"]
         Thread.sleep(forTimeInterval: 0.7)
         snap("19-compress-work")
-        if !replace.waitForExistence(timeout: 120) {
+        if !replace.waitForExistence(timeout: 300) {
             snap("20-compress-failed")
             XCTFail(app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
         }

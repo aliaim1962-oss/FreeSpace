@@ -93,7 +93,7 @@ struct SoftButtonStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(tint)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .background(tint.opacity(0.15), in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
