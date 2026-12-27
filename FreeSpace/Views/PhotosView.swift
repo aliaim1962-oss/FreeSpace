@@ -32,74 +32,88 @@ extension PhotoCleaner.Category {
         }
     }
 
-    var hint: String {
+    func summary(_ count: Int) -> String {
         switch self {
-        case .similar: "Почти одинаковые кадры"
-        case .duplicates: "Один и тот же файл"
-        case .screenshots: "Снимки экрана"
-        case .recordings: "Видео с экрана"
-        case .videos: "Больше 100 МБ"
+        case .similar: Plural.ru(count, "лишний кадр", "лишних кадра", "лишних кадров")
+        case .duplicates: Plural.ru(count, "копия", "копии", "копий")
+        case .screenshots: Plural.ru(count, "снимок экрана", "снимка экрана", "снимков экрана")
+        case .recordings: "\(count) видео"
+        case .videos: "\(count) видео больше 100 МБ"
         }
     }
 
     var tint: Color {
         switch self {
-        case .similar: Theme.violet
+        case .similar: Color(red: 0.7, green: 0.63, blue: 1)
         case .duplicates: Theme.aqua
         case .screenshots: Theme.amber
-        case .recordings: Theme.coral
+        case .recordings: Theme.rose
         case .videos: Theme.blue
         }
     }
 }
 
 struct PhotosView: View {
-    @Bindable var cleaner: PhotoCleaner
-    @State private var outcome: CleanOutcome?
+    let cleaner: PhotoCleaner
+    @Environment(Navigator.self) private var navigator
+    @State private var scroll = HeroScroll()
     @State private var isShowingHelp = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    StorageRing(scan: scanFraction)
-                    switch cleaner.state {
-                    case .idle: intro
-                    case .denied: denied
-                    case .scanning(let stage, let detail, let fraction): scanning(stage, detail, fraction)
-                    case .ready: results
+        @Bindable var navigator = navigator
+        let found = cleaner.state == .ready ? cleaner.foundBytes : nil
+        NavigationStack(path: $navigator.photoPath) {
+            GeometryReader { geo in
+                ZStack(alignment: .top) {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            switch cleaner.state {
+                            case .idle: intro
+                            case .denied: denied
+                            case .scanning(let stage, let detail, _): scanning(stage, detail)
+                            case .ready: results(found ?? 0)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, HeroLayout.expandedHeight(geo.size.width))
+                        .padding(.bottom, 28)
+                        .animation(.spring(duration: 0.5), value: cleaner.state == .ready)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("main")).minY } action: { scroll.offset = -$0 }
                     }
+                    .scrollIndicators(.hidden)
+                    // Под закреплённой шапкой содержимое растворяется, а не просвечивает.
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: HeroLayout.pinnedHeight - 8)
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 8)
+                            Color.black
+                        }
+                        .padding(.bottom, -200)
+                    }
+                    StorageHero(scroll: scroll, width: geo.size.width, scan: scanFraction, extra: found)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-                .animation(.spring(duration: 0.5), value: cleaner.state == .ready)
+                .coordinateSpace(.named("main"))
             }
             .background(Backdrop())
-            .navigationTitle("FreeSpace")
-            .navigationBarTitleDisplayMode(.inline)
+            .screenTitle("FreeSpace")
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
-                Button { isShowingHelp = true } label: { Image(systemName: "questionmark") }
-                    .accessibilityLabel("Как это работает")
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { isShowingHelp = true } label: { Image(systemName: "questionmark") }
+                        .accessibilityLabel("Как это работает")
+                }
             }
-            .trashBar(cleaner)
-            .navigationDestination(for: PhotoCleaner.Category.self) { category in
-                if category.isGrouped {
-                    MediaGroupsView(cleaner: cleaner, category: category)
-                } else {
-                    MediaGridView(cleaner: cleaner, category: category)
+            .navigationDestination(for: PhotoRoute.self) { route in
+                switch route {
+                case .category(let category) where category.isGrouped: MediaGroupsView(cleaner: cleaner, category: category)
+                case .category(let category): MediaGridView(cleaner: cleaner, category: category)
+                case .swipes: SwipeHubView(cleaner: cleaner)
+                case .compress: CompressListView(cleaner: cleaner)
                 }
             }
         }
-        .sheet(isPresented: $cleaner.isReviewing) {
-            outcome = cleaner.outcome
-            cleaner.outcome = nil
-        } content: {
-            MediaReviewView(cleaner: cleaner)
-        }
         .sheet(isPresented: $isShowingHelp) { OnboardingView { isShowingHelp = false } }
-        .fullScreenCover(item: $outcome) { OutcomeView(outcome: $0) }
     }
 
     private var scanFraction: Double? {
@@ -110,7 +124,7 @@ struct PhotosView: View {
         VStack(spacing: 16) {
             Text("Найду лишнее, решаете вы").font(.title2.bold()).multilineTextAlignment(.center)
             Text("Копии, похожие снимки, скриншоты, записи экрана и большие видео. Всё проверяется на iPhone и никуда не отправляется.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).foregroundStyle(Theme.soft)
             Button("Проверить медиатеку") { Task { await cleaner.scan() } }.buttonStyle(MainButtonStyle())
         }
         .panel(padding: 20)
@@ -119,18 +133,18 @@ struct PhotosView: View {
     private var denied: some View {
         VStack(spacing: 14) {
             Text("Нет доступа к фото").font(.title3.bold())
-            Text("Откройте настройки и разрешите полный доступ.").foregroundStyle(.secondary)
+            Text("Откройте настройки и разрешите полный доступ.").foregroundStyle(Theme.soft)
             settingsButton
             Button("Проверить снова") { Task { await cleaner.scan() } }.buttonStyle(MainButtonStyle())
         }
         .panel(padding: 20)
     }
 
-    private func scanning(_ stage: ScanStage, _ detail: String, _ fraction: Double) -> some View {
+    private func scanning(_ stage: ScanStage, _ detail: String) -> some View {
         VStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(ScanStage.allCases, id: \.self) { item in
-                    let isDone = item < stage || fraction >= 1
+                    let isDone = item < stage || scanFraction == 1
                     let isCurrent = item == stage && !isDone
                     HStack(spacing: 12) {
                         Image(systemName: isDone ? "checkmark.circle.fill" : (isCurrent ? "circle.dotted" : "circle"))
@@ -139,7 +153,7 @@ struct PhotosView: View {
                             .contentTransition(.symbolEffect(.replace))
                         Text(item.title).fontWeight(isCurrent ? .semibold : .regular)
                         Spacer()
-                        if isCurrent { Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
+                        if isCurrent { Text(detail).font(.subheadline).monospacedDigit().foregroundStyle(Theme.soft) }
                     }
                     .opacity(isDone || isCurrent ? 1 : 0.5)
                 }
@@ -150,13 +164,15 @@ struct PhotosView: View {
         }
     }
 
-    @ViewBuilder private var results: some View {
-        VStack(spacing: 4) {
-            Text("Найдено на \(cleaner.foundBytes.asSize)")
-                .font(.title.bold()).contentTransition(.numericText())
-            Text("Проверено снимков и видео: \(cleaner.itemCount). Удалится только то, что вы подтвердите в корзине.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+    @ViewBuilder private func results(_ found: Int64) -> some View {
+        let sections = self.sections
+        VStack(alignment: .leading, spacing: 4) {
+            Text(found > 0 ? "Можно освободить \(found.asSize)" : "Лишнего не нашлось")
+                .font(.title2.bold()).contentTransition(.numericText())
+                .accessibilityAddTraits(.isHeader)
+            Text("Удалится только то, что вы подтвердите.").font(.callout).foregroundStyle(Theme.soft)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         if cleaner.isLimited {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Открыт доступ только к части снимков, остальные не проверены.")
@@ -164,26 +180,39 @@ struct PhotosView: View {
             }
             .panel()
         }
-        heading("Просмотреть всё самому")
-        swipeCard
-        heading("Приложение нашло")
-        CategoryCard(cleaner: cleaner, category: .similar, isWide: true)
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-            ForEach([PhotoCleaner.Category.duplicates, .screenshots, .recordings, .videos]) {
-                CategoryCard(cleaner: cleaner, category: $0)
+        VStack(spacing: 10) {
+            if let first = sections.first, first.bytes > 0 { WideCategoryCard(section: first) }
+            let blocks = Array(sections.drop { $0.id == sections[0].id && $0.bytes > 0 })
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                ForEach(Array(stride(from: 0, to: blocks.count, by: 2)), id: \.self) { row in
+                    GridRow {
+                        ForEach(blocks[row..<min(row + 2, blocks.count)]) { CategoryBlock(section: $0) }
+                    }
+                }
             }
+            swipeCard
         }
         heading("Освободить, не удаляя")
         compressCard
-        HStack {
+        FlowLayout(spacing: 8) {
             Button("Проверить заново") { Task { await cleaner.scan() } }.buttonStyle(SoftButtonStyle())
             if cleaner.hasReviewed {
                 Button("Вернуть просмотренные") { withAnimation { cleaner.showReviewedAgain() } }
                     .buttonStyle(SoftButtonStyle(tint: Theme.amber))
             }
         }
-        Text("Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
-            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        Text("Проверено снимков и видео: \(cleaner.itemCount). Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
+            .font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
+    }
+
+    /// Самые большие разделы первыми.
+    private var sections: [CategorySection] {
+        PhotoCleaner.Category.allCases.map { category in
+            let items = cleaner.candidates(category)
+            return CategorySection(category: category, count: items.count, bytes: items.reduce(0) { $0 + $1.bytes },
+                                   covers: Array(items.prefix(3)))
+        }
+        .sorted { $0.bytes > $1.bytes }
     }
 
     private func heading(_ text: String) -> some View {
@@ -193,9 +222,7 @@ struct PhotosView: View {
 
     private var compressCard: some View {
         let saving = cleaner.compressible(.light).reduce(0) { $0 + $1.saving }
-        return NavigationLink {
-            CompressListView(cleaner: cleaner)
-        } label: {
+        return NavigationLink(value: PhotoRoute.compress) {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.down.right.and.arrow.up.left")
                     .font(.title3)
@@ -204,11 +231,11 @@ struct PhotosView: View {
                     .background(Theme.mint.opacity(0.16), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Сжать видео").font(.headline)
-                    Text(saving > 0 ? "Освободит около \(saving.asSize) почти без потерь" : "Видео остаются, места занимают меньше")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    Text(saving > 0 ? "Освободит около \(saving.asSize)" : "Видео остаются, места занимают меньше")
+                        .font(.subheadline).foregroundStyle(Theme.soft)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.soft)
             }
             .foregroundStyle(.white)
             .panel()
@@ -217,9 +244,7 @@ struct PhotosView: View {
     }
 
     private var swipeCard: some View {
-        NavigationLink {
-            SwipeHubView(cleaner: cleaner)
-        } label: {
+        NavigationLink(value: PhotoRoute.swipes) {
             HStack(spacing: 14) {
                 Image(systemName: "hand.draw.fill").font(.title)
                 VStack(alignment: .leading, spacing: 2) {
@@ -245,81 +270,102 @@ struct PhotosView: View {
     }
 }
 
-extension View {
-    func trashBar(_ cleaner: PhotoCleaner) -> some View {
-        safeAreaInset(edge: .bottom) {
-            TrashBar(count: cleaner.markedCount, bytes: cleaner.markedBytes) { cleaner.isReviewing = true }
-                .animation(.spring(duration: 0.4), value: cleaner.markedCount)
+private struct CategorySection: Identifiable {
+    let category: PhotoCleaner.Category
+    let count: Int
+    let bytes: Int64
+    let covers: [MediaItem]
+    var id: String { category.id }
+}
+
+/// Раздел, где можно освободить больше всего.
+private struct WideCategoryCard: View {
+    let section: CategorySection
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        NavigationLink(value: PhotoRoute.category(section.category)) {
+            HStack(spacing: 2) {
+                ForEach(section.covers) { item in
+                    Color.clear.overlay { Thumbnail(id: item.id) }.clipped()
+                }
+            }
+            .frame(minHeight: 150)
+            .overlay {
+                LinearGradient(stops: [.init(color: Theme.night.opacity(0), location: 0.25),
+                                       .init(color: Theme.night.opacity(0.92), location: 0.72)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottom) {
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(section.category.title).font(.title3.bold())
+                        Text(section.category.summary(section.count)).font(.subheadline)
+                    }
+                    Spacer(minLength: 8)
+                    Text(section.bytes.asSize).font(.title2.bold()).contentTransition(.numericText())
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
+            .foregroundStyle(.white)
+            .background(Theme.night)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.14)))
+            .contentShape(shape)
         }
+        .buttonStyle(CardPress())
     }
 }
 
-/// Карточка раздела с веером из настоящих снимков.
-private struct CategoryCard: View {
-    let cleaner: PhotoCleaner
-    let category: PhotoCleaner.Category
-    var isWide = false
+private struct CategoryBlock: View {
+    let section: CategorySection
+
+    private var isEmpty: Bool { section.count == 0 }
 
     var body: some View {
-        let found = cleaner.candidates(category)
-        NavigationLink(value: category) {
-            Group {
-                if isWide {
-                    HStack {
-                        texts(found)
-                        Spacer(minLength: 8)
-                        fan(found, size: 84)
+        NavigationLink(value: PhotoRoute.category(section.category)) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    covers
+                    Spacer(minLength: 6)
+                    if !isEmpty {
+                        Text(section.bytes.asSize).font(.title3.bold()).foregroundStyle(section.category.tint)
+                            .contentTransition(.numericText())
                     }
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        fan(found, size: 58)
-                        texts(found)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 172, alignment: .topLeading)
                 }
+                Spacer(minLength: 14)
+                Text(section.category.title).font(.headline)
+                Text(isEmpty ? "Разбирать нечего" : section.category.summary(section.count))
+                    .font(.subheadline).foregroundStyle(Theme.soft)
             }
-            .panel()
-            .overlay(alignment: .topTrailing) {
-                Circle().fill(category.tint).frame(width: 8, height: 8).padding(16).opacity(found.isEmpty || isWide ? 0 : 1)
-            }
-            .opacity(found.isEmpty ? 0.55 : 1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(.white)
+            .frame(minHeight: 104)
+            .panel(padding: 14)
+            .opacity(isEmpty ? 0.6 : 1)
         }
         .buttonStyle(CardPress())
-        .disabled(found.isEmpty)
+        .disabled(isEmpty)
     }
 
-    private func texts(_ found: [MediaItem]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(category.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
-            Text(category.hint).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            if found.isEmpty {
-                Text("Разбирать нечего").font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Text("\(found.count)").font(.title.bold()).foregroundStyle(category.tint)
-                    .contentTransition(.numericText())
-                Text(found.reduce(0) { $0 + $1.bytes }.asSize).font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .foregroundStyle(.white)
-    }
-
-    @ViewBuilder private func fan(_ found: [MediaItem], size: CGFloat) -> some View {
-        if found.isEmpty {
-            Image(systemName: category.icon).font(.system(size: size * 0.45)).foregroundStyle(category.tint)
-                .frame(width: size, height: size)
+    @ViewBuilder private var covers: some View {
+        if isEmpty {
+            Image(systemName: section.category.icon).font(.title2).foregroundStyle(section.category.tint)
+                .frame(width: 46, height: 46)
         } else {
-            let top = Array(found.prefix(3))
-            ZStack {
-                ForEach(Array(top.enumerated()).reversed(), id: \.element.id) { i, item in
+            HStack(spacing: -20) {
+                ForEach(section.covers.prefix(2)) { item in
+                    let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
                     Thumbnail(id: item.id)
-                        .frame(width: size, height: size)
-                        .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous).strokeBorder(.white.opacity(0.25)))
-                        .rotationEffect(.degrees(Double(i) * 9))
-                        .offset(x: CGFloat(i) * size * 0.28)
+                        .frame(width: 46, height: 46)
+                        .clipShape(shape)
+                        .background(shape.inset(by: -2).fill(Theme.panel))
                 }
             }
-            .padding(.trailing, CGFloat(top.count - 1) * size * 0.28 + 6)
         }
     }
 }

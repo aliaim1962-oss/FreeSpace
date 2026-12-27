@@ -394,6 +394,51 @@ final class FileTests: XCTestCase {
         XCTAssertEqual(FileSorter.unique([direct, viaLink, direct]), [direct])
     }
 
+    func testGaugeShowsSmallExtra() {
+        let gauge = StorageGauge(used: 234_600, total: 256_000, extra: 433)
+        XCTAssertEqual(gauge.usedTicks, 66)
+        XCTAssertEqual(gauge.extraTicks, 3, "Меньше одного деления, но видно")
+        let bar = gauge.bar(width: 294)
+        XCTAssertEqual(bar.extra, 24)
+        XCTAssertEqual(bar.free, 30)
+        XCTAssertEqual(bar.used + bar.extra + bar.free, 294, accuracy: 0.001)
+    }
+
+    func testGaugeLimits() {
+        let clean = StorageGauge(used: 100, total: 200, extra: 0)
+        XCTAssertEqual([clean.usedTicks, clean.extraTicks], [36, 0])
+        XCTAssertEqual(clean.bar(width: 200).extra, 0)
+        let tiny = StorageGauge(used: 1, total: 1000, extra: 900)
+        XCTAssertEqual([tiny.usedTicks, tiny.extraTicks], [1, 1], "Лишнего не больше занятого")
+        let full = StorageGauge(used: 100, total: 100, extra: 100)
+        XCTAssertEqual([full.usedTicks, full.extraTicks], [72, 72])
+        for gauge in [clean, tiny, full, StorageGauge(used: 5, total: 0, extra: 5)] {
+            for width in [0.0, 20, 294] {
+                let bar = gauge.bar(width: width)
+                XCTAssertTrue(bar.used >= -0.001 && bar.extra >= 0 && bar.free >= 0)
+                XCTAssertEqual(bar.used + bar.extra + bar.free, width, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testHeroFollowsDesign() {
+        let start = HeroLayout(width: 440, offset: -40), end = HeroLayout(width: 440, offset: 900)
+        XCTAssertEqual(HeroLayout.distance(440), 262)
+        XCTAssertEqual([start.ring, start.centerX, start.centerY, start.percentSize], [320, 220, 160, 80])
+        XCTAssertEqual([end.ring, end.centerX, end.centerY, end.percentSize], [72, 64, 50, 20])
+        XCTAssertEqual([start.captionOpacity, start.panelOpacity, start.detailsOpacity], [1, 0, 0])
+        XCTAssertEqual([end.captionOpacity, end.panelOpacity, end.detailsOpacity, end.barFill], [0, 1, 1, 1])
+        // На узком экране кольцо помещается целиком.
+        XCTAssertLessThan(HeroLayout.bigRing(320), 320)
+    }
+
+    func testKeptScreenshotsSummary() {
+        XCTAssertNil(ScreenshotAdvisor.summary(kept: []))
+        XCTAssertEqual(ScreenshotAdvisor.summary(kept: ["Билет"]), "Билет останется")
+        XCTAssertEqual(ScreenshotAdvisor.summary(kept: ["Пароль", "Билет"]), "Билет и пароль останутся")
+        XCTAssertEqual(ScreenshotAdvisor.summary(kept: ["Билет", "Билет"]), "Похожих на важные останется: 2")
+    }
+
     func testPlural() {
         let words = [0, 1, 2, 5, 11, 12, 21, 22, 25, 111].map { Plural.ru($0, "файл", "файла", "файлов") }
         XCTAssertEqual(words, ["0 файлов", "1 файл", "2 файла", "5 файлов", "11 файлов", "12 файлов",

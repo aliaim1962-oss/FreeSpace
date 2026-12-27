@@ -6,7 +6,26 @@ struct CleanOutcome: Identifiable, Equatable {
     let id = UUID()
     var title: String
     var bytes: Int64 = 0
-    var note: String
+    /// Место появится позже, после очистки «Недавно удалённых».
+    var isPending = false
+    var steps: [Step] = []
+    var note = ""
+
+    struct Step: Equatable {
+        let title: String
+        var detail: String?
+    }
+
+    static func photoSteps(_ detail: String) -> [Step] {
+        [Step(title: "Откройте приложение «Фото»"), Step(title: "Очистите «Недавно удалённые»", detail: detail)]
+    }
+}
+
+/// Что получилось после отбора скриншотов.
+struct PickResult: Equatable {
+    var marked = 0
+    var important: [String] = []
+    var unread = 0
 }
 
 @MainActor
@@ -30,8 +49,7 @@ final class PhotoCleaner {
     private(set) var seemsStuck = false
     /// Доля прочитанных скриншотов, пока идёт отбор.
     private(set) var pickProgress: Double?
-    var pickMessage: String?
-    var isReviewing = false
+    private(set) var picked: PickResult?
     /// После разбора свайпами сразу открыть проверку отмеченного.
     var wantsReview = false
     var outcome: CleanOutcome?
@@ -57,6 +75,7 @@ final class PhotoCleaner {
     init() { review = ReviewState.load(storeURL) }
 
     var itemCount: Int { snapshot.items.count }
+    var isScanning: Bool { if case .scanning = state { true } else { false } }
     var hasReviewed: Bool { !review.decided.isEmpty }
     var markedCount: Int { review.marked.count }
     var markedBytes: Int64 { review.marked.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) } }
@@ -90,6 +109,7 @@ final class PhotoCleaner {
             return
         }
         isLimited = status == .limited
+        picked = nil
 
         let progress: PhotoLibrary.Progress = { [weak self] stage, detail, fraction in
             Task { @MainActor [weak self] in self?.report(stage, detail, fraction) }
@@ -201,13 +221,13 @@ final class PhotoCleaner {
         let cutoff = Calendar.current.date(byAdding: .month, value: -1, to: .now) ?? .distantPast
         let old = ScreenshotAdvisor.older(than: cutoff, in: items[.screenshots] ?? [])
         guard !old.isEmpty else {
-            pickMessage = "Скриншотов старше месяца нет."
+            picked = PickResult()
             return
         }
         pickProgress = 0
         pickTask = Task {
             var chosen: [String] = []
-            var important = 0, unread = 0
+            var result = PickResult()
             for (i, item) in old.enumerated() {
                 if Task.isCancelled { break }
                 if review.notes[item.id] == nil {
@@ -218,24 +238,16 @@ final class PhotoCleaner {
                 }
                 switch review.notes[item.id] {
                 case "": chosen.append(item.id)
-                case nil: unread += 1
-                default: important += 1
+                case nil: result.unread += 1
+                case let note?: result.important.append(note)
                 }
                 pickProgress = Double(i + 1) / Double(old.count)
             }
             mark(chosen, true)
             pickProgress = nil
-            var text = "Отмечено: \(chosen.count)."
-            if important > 0 { text += " Похожи на важные, не отмечены: \(important)." }
-            if unread > 0 { text += " Не удалось прочитать, не отмечены: \(unread)." }
-            pickMessage = text
+            result.marked = chosen.count
+            picked = result
         }
-    }
-
-    func reviewIfWanted() {
-        guard wantsReview else { return }
-        wantsReview = false
-        isReviewing = true
     }
 
     // MARK: Сжатие видео
@@ -270,8 +282,9 @@ final class PhotoCleaner {
         sort()
         save()
         outcome = CleanOutcome(
-            title: "Видео сжато", bytes: saved,
-            note: "Столько места освободится, когда вы очистите альбом «Недавно удалённые» в приложении «Фото». До этого оригинал можно вернуть."
+            title: "Видео сжато", bytes: saved, isPending: true,
+            steps: CleanOutcome.photoSteps("Пока альбом не очищен, оригинал можно вернуть."),
+            note: "Ничего не делать тоже можно: примерно через 30 дней iPhone очистит альбом сам."
         )
     }
 
@@ -281,7 +294,7 @@ final class PhotoCleaner {
 
     func deleteMarked() async {
         let ids = review.marked
-        guard !ids.isEmpty, !isDeleting else { return }
+        guard !ids.isEmpty, !isDeleting, !isScanning else { return }
         isDeleting = true
         let watchdog = Task {
             try? await Task.sleep(for: .seconds(30))
@@ -295,6 +308,7 @@ final class PhotoCleaner {
         do {
             let gone = try await PhotoLibrary.delete(ids)
             let bytes = gone.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) }
+            let hasVideo = gone.contains { byID[$0]?.kind == .video }
             snapshot.items.removeAll { gone.contains($0.id) }
             review.marked.subtract(gone)
             review.decided.subtract(gone)
@@ -302,8 +316,10 @@ final class PhotoCleaner {
             sort()
             save()
             outcome = CleanOutcome(
-                title: "Удалено: \(Plural.ru(gone.count, "объект", "объекта", "объектов"))", bytes: bytes,
-                note: "Место освободится, когда вы очистите альбом «Недавно удалённые» в приложении «Фото». До этого всё можно вернуть."
+                title: hasVideo ? "Удалено фото и видео: \(gone.count)" : "Удалено снимков: \(gone.count)",
+                bytes: bytes, isPending: true,
+                steps: CleanOutcome.photoSteps("Пока альбом не очищен, всё можно вернуть."),
+                note: "Ничего не делать тоже можно: примерно через 30 дней iPhone очистит альбом сам."
             )
         } catch let error as PHPhotosError where error.code == .userCancelled {
             outcome = CleanOutcome(title: "Ничего не удалено", note: "Вы отменили удаление. Отметки сохранились.")

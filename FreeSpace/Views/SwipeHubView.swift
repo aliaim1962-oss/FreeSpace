@@ -3,6 +3,7 @@ import SwiftUI
 /// Выбор, что разбирать свайпами: всё подряд, только фото, только видео или один месяц.
 struct SwipeHubView: View {
     let cleaner: PhotoCleaner
+    @Environment(Navigator.self) private var navigator
     @State private var filter = Filter.all
     @State private var deck: Deck?
 
@@ -32,8 +33,8 @@ struct SwipeHubView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Осталось разобрать: \(items.count)").font(.title3.bold())
-                        Text("Вправо оставить, влево удалить. Решения сохраняются сразу.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        Text("Вправо оставить, влево в корзину. Решения сохраняются сразу.")
+                            .font(.subheadline).foregroundStyle(Theme.soft)
                         Button("Разобрать подряд") { deck = Deck(items: items) }.buttonStyle(MainButtonStyle())
                     }
                     .panel(padding: 20)
@@ -44,10 +45,8 @@ struct SwipeHubView: View {
             .padding(16)
         }
         .background(Backdrop())
-        .navigationTitle("Разбор свайпами")
-        .navigationBarTitleDisplayMode(.inline)
-        .trashBar(cleaner)
-        .fullScreenCover(item: $deck, onDismiss: cleaner.reviewIfWanted) { SwipeDeckView(cleaner: cleaner, queue: $0.items) }
+        .screenTitle("Разбор свайпами")
+        .fullScreenCover(item: $deck, onDismiss: { navigator.openTrashIfWanted(cleaner) }) { SwipeDeckView(cleaner: cleaner, queue: $0.items) }
     }
 
     private var filtered: [MediaItem] {
@@ -66,7 +65,7 @@ struct SwipeHubView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(month.start.map { $0.formatted(.dateTime.month(.wide).year()) } ?? "Без даты").font(.headline)
-                    Text(month.items.reduce(0) { $0 + $1.bytes }.asSize).font(.subheadline).foregroundStyle(.secondary)
+                    Text(month.items.reduce(0) { $0 + $1.bytes }.asSize).font(.subheadline).foregroundStyle(Theme.soft)
                 }
                 Spacer()
                 Text("\(month.items.count)").font(.title3.bold()).foregroundStyle(Theme.aqua)

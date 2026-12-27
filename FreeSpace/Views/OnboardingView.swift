@@ -48,7 +48,7 @@ struct OnboardingView: View {
             demo().frame(height: 280).accessibilityHidden(true)
             Spacer()
             Text(title).font(.largeTitle.bold()).multilineTextAlignment(.center)
-            Text(text).font(.title3).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text(text).font(.title3).multilineTextAlignment(.center).foregroundStyle(Theme.soft)
         }
         .padding(.bottom, 12)
     }

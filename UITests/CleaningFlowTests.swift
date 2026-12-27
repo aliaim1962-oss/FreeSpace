@@ -36,13 +36,16 @@ final class CleaningFlowTests: XCTestCase {
         }
         waitForResults()
         snap("02-results")
-        XCTAssertTrue(button(containing: "Корзина: 1,").exists, "Заранее отмечена только лишняя копия")
+        shrinkRing()
+        openTrash()
+        XCTAssertTrue(button(containing: "Удалить 1,").waitForExistence(timeout: 10), "Заранее отмечена только лишняя копия")
+        openPhotos()
 
         // Похожие: решённая группа исчезает.
         button(containing: "Похожие снимки").tap()
         XCTAssertTrue(app.buttons["Оставить лучшее"].waitForExistence(timeout: 10))
         // Первый кадр размыт, но его файл самый тяжёлый.
-        XCTAssertTrue(app.staticTexts["Лучший: самый резкий"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Самый резкий"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         snap("03-similar")
         compareShots()
@@ -57,20 +60,23 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Проверить медиатеку"].tap()
         waitForResults()
         XCTAssertFalse(button(containing: "Похожие снимки").isEnabled)
-        XCTAssertTrue(button(containing: "Корзина: 3,").exists)
+        openTrash()
+        XCTAssertTrue(button(containing: "Удалить 3,").waitForExistence(timeout: 10))
+        openPhotos()
 
         // Скриншоты: билет не отмечается.
         app.swipeUp()
         button(containing: "Скриншоты").tap()
         XCTAssertTrue(app.buttons["Подобрать"].waitForExistence(timeout: 10))
         app.buttons["Подобрать"].tap()
-        let picked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Отмечено: '")).firstMatch
+        let picked = app.staticTexts["Отмечено 2 ненужных"]
         XCTAssertTrue(picked.waitForExistence(timeout: 90))
         snap("04-screenshots")
-        XCTAssertEqual(picked.label, "Отмечено: 2. Похожи на важные, не отмечены: 1.")
+        XCTAssertTrue(app.staticTexts["Билет останется"].exists)
+        XCTAssertTrue(app.staticTexts["Похожи на важные"].exists)
 
         // Свайпы: остался один билет, оставляем его.
-        app.buttons["Разобрать свайпами"].tap()
+        app.buttons["Свайпами"].tap()
         XCTAssertTrue(app.staticTexts["1 из 1"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         snap("05-swipe")
@@ -79,17 +85,19 @@ final class CleaningFlowTests: XCTestCase {
         app.buttons["Готово"].tap()
 
         // Удаление.
-        button(containing: "Корзина: 5,").tap()
+        openTrash()
         let delete = button(containing: "Удалить 5")
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
         snap("06-review")
         delete.tap()
         confirmSystemDelete()
-        XCTAssertTrue(app.staticTexts["Удалено: 5 объектов"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Удалено снимков: 5"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 0.6)
         snap("07-done")
         app.buttons["Понятно"].tap()
-        XCTAssertFalse(button(containing: "Корзина: ").waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Корзина пуста"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        snap("07-trash-empty")
 
         swipeWholeLibrary()
 
@@ -109,18 +117,18 @@ final class CleaningFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         snap("03-similar-other")
         choose.tap()
-        XCTAssertTrue(app.staticTexts["Лучший кадр выбрали вы"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Лучший выбрали вы"].waitForExistence(timeout: 5))
         app.buttons["Готово"].tap()
-        XCTAssertTrue(app.staticTexts["Лучший кадр выбрали вы"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Лучший выбрали вы"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         snap("03-similar-chosen")
     }
 
     /// Осталось 9 неразобранных: запись экрана (самая новая), копия фото, сжатое видео и 6 снимков симулятора.
     private func swipeWholeLibrary() {
-        if !app.staticTexts["FreeSpace"].exists { back() }
-        app.swipeDown()
-        button(containing: "Осталось фото и видео: 9").tap()
+        // Кнопка в пустой корзине ведёт сразу к свайпам.
+        app.buttons["Разобрать свайпами"].tap()
+        XCTAssertTrue(app.staticTexts["Осталось разобрать: 9"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Разобрать подряд"].waitForExistence(timeout: 10))
         snap("12-swipe-hub")
         app.buttons["Разобрать подряд"].tap()
@@ -152,22 +160,24 @@ final class CleaningFlowTests: XCTestCase {
 
         app.swipeLeft()
         XCTAssertTrue(app.staticTexts["4 из 9"].waitForExistence(timeout: 10))
-        app.buttons["Отменить"].tap()
+        app.buttons["Вернуть"].tap()
         XCTAssertTrue(app.staticTexts["3 из 9"].waitForExistence(timeout: 10))
 
-        app.buttons["Закончить"].tap()
+        app.buttons["Готово"].tap()
         XCTAssertTrue(app.staticTexts["Разобрано 2 из 9"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 0.5)
         snap("15-swipe-summary")
-        app.buttons["Проверить отмеченное"].tap()
+        app.buttons["Открыть корзину"].tap()
         let delete = button(containing: "Удалить 1,")
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         snap("16-swipe-review")
         delete.tap()
         confirmSystemDelete()
-        XCTAssertTrue(app.staticTexts["Удалено: 1 объект"].waitForExistence(timeout: 30))
+        // Удалена запись экрана, поэтому в итоге названы и видео.
+        XCTAssertTrue(app.staticTexts["Удалено фото и видео: 1"].waitForExistence(timeout: 30))
         app.buttons["Понятно"].tap()
+        openPhotos()
         XCTAssertTrue(app.staticTexts["Осталось разобрать: 7"].waitForExistence(timeout: 10))
     }
 
@@ -242,8 +252,12 @@ final class CleaningFlowTests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
         done.tap()
 
-        button(containing: "Корзина: 1,").tap()
-        button(containing: "Удалить 1,").tap()
+        openTrash()
+        let delete = button(containing: "Удалить 1 файл,")
+        XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        snap("10-trash-files")
+        delete.tap()
         app.alerts.buttons["Да, удалить"].tap()
         XCTAssertTrue(app.staticTexts["Удалено: 1 файл"].waitForExistence(timeout: 15))
         let left = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
@@ -252,10 +266,27 @@ final class CleaningFlowTests: XCTestCase {
     }
 
     private func waitForResults() {
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Найдено на'"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Можно освободить' OR label BEGINSWITH 'Лишнего не нашлось'"))
             .firstMatch.waitForExistence(timeout: 120))
         Thread.sleep(forTimeInterval: 1.5)
     }
+
+    /// Кольцо сжимается в панель и возвращается.
+    private func shrinkRing() {
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        bottom.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.53)),
+                     withVelocity: .slow, thenHoldForDuration: 0.5)
+        snap("02-ring-middle")
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        snap("02-ring-small")
+        app.swipeDown()
+        app.swipeDown()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    private func openTrash() { app.tabBars.buttons["Корзина"].tap() }
+    private func openPhotos() { app.tabBars.buttons["Фото"].tap() }
 
     private func back() { app.navigationBars.buttons.firstMatch.tap() }
 

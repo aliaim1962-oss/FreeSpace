@@ -101,7 +101,7 @@ struct VideoControls: View {
                    in: 0...max(video.duration, 0.1))
                 .accessibilityLabel("Перемотка")
             Text(Duration.seconds(video.duration).formatted(.time(pattern: .minuteSecond)))
-                .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                .font(.subheadline).monospacedDigit().foregroundStyle(Theme.soft)
             Button { video.toggleSound() } label: {
                 Image(systemName: video.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 44, height: 44)
             }
