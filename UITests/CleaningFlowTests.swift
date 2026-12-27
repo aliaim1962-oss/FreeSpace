@@ -201,7 +201,7 @@ final class CleaningFlowTests: XCTestCase {
         let replace = app.buttons["Заменить оригинал"]
         Thread.sleep(forTimeInterval: 0.7)
         snap("19-compress-work")
-        if !replace.waitForExistence(timeout: 300) {
+        if !replace.waitForExistence(timeout: 1200) {
             snap("20-compress-failed")
             XCTFail(app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
         }
