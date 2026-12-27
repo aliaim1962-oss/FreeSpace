@@ -1,61 +1,38 @@
-name: Замер скорости
+name: Замер процессора
 on: push
 jobs:
-  bench:
+  cpu:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Лица
+      - name: Замер
         run: |
-          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow scikit-image pooch
-          /tmp/v/bin/python - <<'P'
-          from skimage import data
-          from PIL import Image, ImageFilter
-          i=Image.fromarray(data.astronaut()).resize((1024,1024)); i.save('/tmp/sharp.png'); i.filter(ImageFilter.GaussianBlur(4)).save('/tmp/blur.png')
-          i.transpose(Image.ROTATE_90).crop((0,0,300,300)).save('/tmp/noface.png')
-          P
-          mkdir /tmp/f && cp bench/face.swift /tmp/f/main.swift
-          xcrun swiftc -O -o /tmp/face /tmp/f/main.swift FreeSpace/Core/ShotQuality.swift FreeSpace/Services/ShotAnalyzer.swift
-          /tmp/face /tmp/sharp.png /tmp/blur.png /tmp/noface.png
-      - name: Медиатека
-        run: |
-          /tmp/v/bin/python bench/make.py; du -sh /tmp/lib
+          sysctl -n hw.ncpu machdep.cpu.brand_string
+          python3 -c "import time;t=time.time();s=sum(i*i for i in range(20000000));print('CPU host',round(time.time()-t,2))"
           UDID=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           d=json.load(sys.stdin)['devices']
-          ios=sorted((k for k in d if '.iOS-' in k), key=lambda k:[int(n) for n in k.split('.iOS-')[1].split('-')])
-          print([x['udid'] for k in ios for x in d[k] if 'iPhone' in x['name']][-1])")
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$UDID" -b
-          time (ls /tmp/lib/*.jpg | xargs -n 100 xcrun simctl addmedia "$UDID")
+          ios=sorted((k for k in d if '.iOS-' in k and any('iPhone' in x['name'] for x in d[k])), key=lambda k:[int(n) for n in k.split('.iOS-')[1].split('-')])
+          print(next(x['udid'] for x in d[ios[-1]] if 'iPhone' in x['name']))")
+          git worktree add /tmp/old origin/best-shot
+          build() { (cd $2 && xcodebuild -quiet build -configuration Release -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" -derivedDataPath /tmp/dd-$1 CODE_SIGNING_ALLOWED=NO); }
+          python3 bench/patch.py /tmp/old; python3 bench/patch.py $PWD
+          build old /tmp/old; build new $PWD
+          xcrun simctl bootstatus "$UDID" -b >/dev/null
+          xcrun simctl addmedia "$UDID" TestMedia/*
           sleep 60
-      - name: Замер
-        run: |
-          git worktree add /tmp/old 47af558
-          for v in old new; do
-            D=$PWD; [ $v = old ] && D=/tmp/old
-            python3 bench/patch.py $D
-            (cd $D && xcodebuild -quiet build -configuration Release -project FreeSpace.xcodeproj -scheme FreeSpace -destination "id=$UDID" -derivedDataPath /tmp/dd-$v CODE_SIGNING_ALLOWED=NO)
+          secs() { ps -axo time,comm | grep "$1" | awk '{split($1,a,":"); t+=a[1]*60+a[2]} END{print t+0}'; }
+          for v in old new old new; do
             xcrun simctl install "$UDID" /tmp/dd-$v/Build/Products/Release-iphonesimulator/FreeSpace.app
             xcrun simctl privacy "$UDID" grant photos app.freespace.cleaner
-            DATA=$(xcrun simctl get_app_container "$UDID" app.freespace.cleaner data); LOG="$DATA/Documents/bench.txt"; mkdir -p "$DATA/Documents"; rm -f "$LOG"
-            for run in 1 2; do
-              : > /tmp/rss
-              xcrun simctl launch "$UDID" app.freespace.cleaner -didOnboard YES -benchScan YES
-              for i in $(seq 1 1200); do
-                ps -axo rss,comm | grep 'FreeSpace.app/FreeSpace$' | awk '{print $1}' >> /tmp/rss
-                [ "$(grep -c end "$LOG" 2>/dev/null)" = "$run" ] && break; sleep 0.5
-              done
-              echo "BENCH $v run $run peak MB $(($(sort -n /tmp/rss | tail -1) / 1024))"
-              sleep 5; xcrun simctl terminate "$UDID" app.freespace.cleaner
+            for scan in NO YES; do
+              xcrun simctl launch "$UDID" app.freespace.cleaner -didOnboard YES -benchScan $scan >/dev/null
+              sleep 25
+              a=$(secs 'FreeSpace.app/FreeSpace$'); b=$(secs backboardd); c=$(secs SimRender); sleep 15
+              echo "CPU $v scan=$scan app $(echo "($(secs 'FreeSpace.app/FreeSpace$')-$a)/0.15" | bc)% render $(echo "($(secs backboardd)-$b)/0.15" | bc)% sim $(echo "($(secs SimRender)-$c)/0.15" | bc)% $(uptime | sed 's/.*load/load/')"
+              if [ $v = new ] && [ $scan = YES ]; then sample $(pgrep -f 'FreeSpace.app/FreeSpace' | head -1) 4 -file /tmp/s.txt >/dev/null 2>&1; echo SAMPLE; sed -n '/Call graph/,/Total number/p' /tmp/s.txt | head -70; fi
+              xcrun simctl terminate "$UDID" app.freespace.cleaner
             done
-            python3 -c "
-          import sys
-          prev=None
-          for l in open(sys.argv[2]):
-              t,n=l.split(); t=float(t)
-              if prev and prev[1]!='end': print('BENCH',sys.argv[1],prev[1],round(t-prev[0],2))
-              prev=(t,n)" $v "$LOG"
           done
