@@ -14,9 +14,8 @@ struct StorageHero: View {
     let scan: Double?
     /// Сколько можно освободить. nil: ещё не проверяли.
     let extra: Int64?
-    @State private var storage: DeviceStorage?
+    let storage: DeviceStorage?
     @State private var used = 0.0
-    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var gauge: StorageGauge {
@@ -43,9 +42,8 @@ struct StorageHero: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(reduceMotion ? nil : .smooth(duration: 0.9), value: scan)
         .onAppear(perform: update)
-        .onChange(of: phase) { update() }
+        .onChange(of: storage) { update() }
         .onChange(of: scan == nil) { update() }
-        .onChange(of: extra) { update() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .allowsHitTesting(false)
@@ -202,7 +200,6 @@ struct StorageHero: View {
     }
 
     private func update() {
-        storage = .current()
         withAnimation(reduceMotion ? nil : .smooth(duration: 1.2)) {
             used = Double(gauge.usedTicks) / Double(StorageGauge.tickCount)
         }

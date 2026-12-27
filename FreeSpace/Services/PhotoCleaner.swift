@@ -61,6 +61,9 @@ final class PhotoCleaner {
     /// Вся медиатека без просмотренного и отмеченного, новые первыми.
     private(set) var library: [MediaItem] = []
 
+    /// Сколько занимает вся медиатека.
+    private(set) var usage = MediaUsage()
+
     private var allGroups: [Category: [MediaGroup]] = [:]
     private var allItems: [Category: [MediaItem]] = [:]
     private var snapshot = PhotoLibrary.Snapshot()
@@ -76,7 +79,7 @@ final class PhotoCleaner {
 
     var itemCount: Int { snapshot.items.count }
     var isScanning: Bool { if case .scanning = state { true } else { false } }
-    var hasReviewed: Bool { !review.decided.isEmpty }
+    var reviewedCount: Int { review.decided.count }
     var markedCount: Int { review.marked.count }
     var markedBytes: Int64 { review.marked.reduce(0) { $0 + (byID[$1]?.bytes ?? 0) } }
     var markedItems: [MediaItem] {
@@ -92,9 +95,10 @@ final class PhotoCleaner {
         category.isGrouped ? (groups[category] ?? []).flatMap(\.extras) : (items[category] ?? [])
     }
 
-    var foundBytes: Int64 {
-        var seen = Set<String>()
-        return Category.allCases.flatMap(candidates).reduce(0) { seen.insert($1.id).inserted ? $0 + $1.bytes : $0 }
+    /// Лишнее по разделам, без пустых. Сумма равна всему лишнему.
+    var found: [(category: Category, bytes: Int64)] {
+        zip(Category.allCases, ExtraParts.bytes(Category.allCases.map(candidates)))
+            .filter { $0.1 > 0 }.map { (category: $0.0, bytes: $0.1) }
     }
 
     // MARK: Проверка
@@ -340,6 +344,7 @@ final class PhotoCleaner {
         snapshot.items.sort { ($0.createdAt ?? .distantPast, $0.id) > ($1.createdAt ?? .distantPast, $1.id) }
         let media = snapshot.items
         byID = Dictionary(uniqueKeysWithValues: media.map { ($0.id, $0) })
+        usage = MediaUsage(media)
         let duplicates = MediaSorter.duplicates(media, digests: snapshot.digests)
         let copies = Set(duplicates.flatMap(\.extras).map(\.id))
         allGroups = [

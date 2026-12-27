@@ -404,6 +404,22 @@ final class FileTests: XCTestCase {
         XCTAssertEqual(bar.used + bar.extra + bar.free, 294, accuracy: 0.001)
     }
 
+    func testUsageSplitsPhotosAndVideos() {
+        let usage = MediaUsage([MediaItem(id: "p", kind: .photo, bytes: 30), MediaItem(id: "s", kind: .photo, bytes: 5, isScreenshot: true),
+                                MediaItem(id: "v", kind: .video, bytes: 65)])
+        XCTAssertEqual([usage.photos, usage.videos, usage.total], [35, 65, 100])
+        XCTAssertEqual(usage.rest(used: 240), 140)
+        XCTAssertEqual(usage.rest(used: 100), 0)
+        XCTAssertNil(usage.rest(used: 99), "Оригиналы в iCloud, остаток посчитать нельзя")
+        XCTAssertEqual(MediaUsage().rest(used: 7), 7)
+    }
+
+    func testExtraCountsEachItemOnce() {
+        let a = MediaItem(id: "a", kind: .photo, bytes: 10), b = MediaItem(id: "b", kind: .photo, bytes: 20)
+        let video = MediaItem(id: "v", kind: .video, bytes: 300)
+        XCTAssertEqual(ExtraParts.bytes([[a], [a, b], [video], [video], []]), [10, 20, 300, 0, 0])
+    }
+
     func testGaugeLimits() {
         let clean = StorageGauge(used: 100, total: 200, extra: 0)
         XCTAssertEqual([clean.usedTicks, clean.extraTicks], [36, 0])

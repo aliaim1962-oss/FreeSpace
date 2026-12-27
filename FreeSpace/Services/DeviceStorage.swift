@@ -1,6 +1,6 @@
 import Foundation
 
-struct DeviceStorage {
+struct DeviceStorage: Equatable {
     let total: Int64
     let free: Int64
     var used: Int64 { total - free }

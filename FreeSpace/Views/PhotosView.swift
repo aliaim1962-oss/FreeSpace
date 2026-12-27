@@ -58,11 +58,14 @@ struct PhotosView: View {
     @Environment(Navigator.self) private var navigator
     @State private var scroll = HeroScroll()
     @State private var isShowingHelp = false
+    @State private var storage: DeviceStorage?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         @Bindable var navigator = navigator
-        let found = cleaner.state == .ready ? cleaner.foundBytes : nil
+        let parts = cleaner.state == .ready ? cleaner.found : []
+        let found: Int64? = cleaner.state == .ready ? parts.reduce(0) { $0 + $1.bytes } : nil
         NavigationStack(path: $navigator.photoPath) {
             GeometryReader { geo in
                 ZStack(alignment: .top) {
@@ -72,7 +75,7 @@ struct PhotosView: View {
                             case .idle: intro
                             case .denied: denied
                             case .scanning(let stage, let detail, _): scanning(stage, detail)
-                            case .ready: results(found ?? 0)
+                            case .ready: results(found ?? 0, parts)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -91,14 +94,23 @@ struct PhotosView: View {
                         }
                         .padding(.bottom, -200)
                     }
-                    StorageHero(scroll: scroll, width: geo.size.width, scan: scanFraction, extra: found)
+                    StorageHero(scroll: scroll, width: geo.size.width, scan: scanFraction, extra: found, storage: storage)
                 }
                 .coordinateSpace(.named("main"))
             }
+            .onAppear { storage = .current() }
+            .onChange(of: phase) { storage = .current() }
+            .onChange(of: found) { storage = .current() }
             .background(Backdrop())
             .screenTitle("FreeSpace")
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
+                if cleaner.state == .ready {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { Task { await cleaner.scan() } } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel("Проверить заново")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { isShowingHelp = true } label: { Image(systemName: "questionmark") }
                         .accessibilityLabel("Как это работает")
@@ -164,8 +176,11 @@ struct PhotosView: View {
         }
     }
 
-    @ViewBuilder private func results(_ found: Int64) -> some View {
+    @ViewBuilder private func results(_ found: Int64, _ parts: [(category: PhotoCleaner.Category, bytes: Int64)]) -> some View {
         let sections = self.sections
+        if let storage, cleaner.usage.total > 0 {
+            StorageCard(used: storage.used, media: cleaner.usage, extra: parts, isLimited: cleaner.isLimited)
+        }
         VStack(alignment: .leading, spacing: 4) {
             Text(found > 0 ? "Можно освободить \(found.asSize)" : "Лишнего не нашлось")
                 .font(.title2.bold()).contentTransition(.numericText())
@@ -191,16 +206,10 @@ struct PhotosView: View {
                 }
             }
             swipeCard
+            if cleaner.reviewedCount > 0 { reviewedCard }
         }
         heading("Освободить, не удаляя")
         compressCard
-        FlowLayout(spacing: 8) {
-            Button("Проверить заново") { Task { await cleaner.scan() } }.buttonStyle(SoftButtonStyle())
-            if cleaner.hasReviewed {
-                Button("Вернуть просмотренные") { withAnimation { cleaner.showReviewedAgain() } }
-                    .buttonStyle(SoftButtonStyle(tint: Theme.amber))
-            }
-        }
         Text("Проверено снимков и видео: \(cleaner.itemCount). Если фото хранятся в iCloud с оптимизацией, на iPhone освободится меньше, чем показано.")
             .font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
     }
@@ -218,6 +227,27 @@ struct PhotosView: View {
     private func heading(_ text: String) -> some View {
         Text(text).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6).padding(.bottom, -8)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Рядом с разделами, потому что просмотренное пропадает именно из них.
+    private var reviewedCard: some View {
+        Button { withAnimation { cleaner.showReviewedAgain() } } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.title3)
+                    .foregroundStyle(Theme.amber)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Вернуть просмотренные").font(.headline)
+                    Text("Уже просмотрено: \(cleaner.reviewedCount). Покажу их снова").font(.subheadline).foregroundStyle(Theme.soft)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white)
+            .panel()
+        }
+        .buttonStyle(CardPress())
     }
 
     private var compressCard: some View {

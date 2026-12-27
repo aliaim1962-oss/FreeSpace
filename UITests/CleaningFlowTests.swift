@@ -36,6 +36,18 @@ final class CleaningFlowTests: XCTestCase {
         }
         waitForResults()
         snap("02-results")
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.staticTexts["Из чего складывается"].exists)
+        snap("02-parts-used")
+        button(containing: "Лишнее").tap()
+        Thread.sleep(forTimeInterval: 1)
+        snap("02-parts-extra")
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        snap("02-sections")
+        for _ in 0..<3 { app.swipeDown() }
+        Thread.sleep(forTimeInterval: 1)
         shrinkRing()
         openTrash()
         XCTAssertTrue(button(containing: "Удалить 1,").waitForExistence(timeout: 10), "Заранее отмечена только лишняя копия")
