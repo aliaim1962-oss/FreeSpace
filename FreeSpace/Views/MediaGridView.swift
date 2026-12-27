@@ -72,7 +72,7 @@ struct MediaGridView: View {
                     Label("По дате", systemImage: "calendar")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.amber)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .background(Theme.amber.opacity(0.15), in: Capsule())
                 }

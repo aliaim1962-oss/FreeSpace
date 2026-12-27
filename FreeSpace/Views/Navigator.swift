@@ -11,7 +11,13 @@ enum TrashPart: Hashable { case photos, files }
 @MainActor
 @Observable
 final class Navigator {
-    var tab = AppTab.photos
+    var tab = AppTab.photos {
+        didSet {
+            // Корзина открывается на той части, из которой в неё пришли.
+            if tab == .trash, oldValue == .files { trashPart = .files }
+            if tab == .trash, oldValue == .photos { trashPart = .photos }
+        }
+    }
     var trashPart = TrashPart.photos
     var photoPath: [PhotoRoute] = []
 
