@@ -36,10 +36,7 @@ final class CleaningFlowTests: XCTestCase {
         }
         waitForResults()
         snap("02-results")
-        app.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(app.staticTexts["Из чего складывается"].exists)
-        snap("02-parts-used")
         button(containing: "Лишнее").tap()
         Thread.sleep(forTimeInterval: 1)
         snap("02-parts-extra")

@@ -51,6 +51,16 @@ jobs:
           test -n "$ROW"
           cp .github/check-compressed.swift /tmp/main.swift && xcrun swiftc -o /tmp/check /tmp/main.swift
           /tmp/check "$MEDIA/$ROW"
+      # Mac у GitHub дают не сразу, поэтому при ручном запуске файл собирается тут же.
+      - name: Сборка IPA
+        if: github.event_name == 'workflow_dispatch'
+        run: .github/make-ipa.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: FreeSpace
+          path: FreeSpace.ipa
+          if-no-files-found: error
       - name: Снимки экрана
         if: always()
         run: xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots

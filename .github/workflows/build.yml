@@ -27,18 +27,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Архив без подписи
-        run: |
-          xcodebuild -version
-          xcodebuild archive -project FreeSpace.xcodeproj -scheme FreeSpace -configuration Release \
-            -destination "generic/platform=iOS" -archivePath build/FreeSpace.xcarchive CODE_SIGNING_ALLOWED=NO
-      - name: Архив годится для TestFlight
-        run: .github/check-archive.sh build/FreeSpace.xcarchive
-      - name: Упаковка IPA
-        run: |
-          mkdir Payload
-          cp -R build/FreeSpace.xcarchive/Products/Applications/FreeSpace.app Payload/
-          zip -qry FreeSpace.ipa Payload
+      - name: Сборка IPA
+        run: .github/make-ipa.sh
       - uses: actions/upload-artifact@v4
         with:
           name: FreeSpace
