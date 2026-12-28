@@ -2,10 +2,15 @@ name: Сборка
 on:
   push:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Какой Mac взять. У macos-26 бывает долгая очередь
+        type: choice
+        options: [macos-26, macos-15]
 permissions:
   contents: write
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.mac }}
   cancel-in-progress: true
 jobs:
   tests:
@@ -16,7 +21,9 @@ jobs:
       - run: swift test
   ipa:
     needs: tests
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
+    env:
+      DEVELOPER_DIR: ${{ inputs.mac == 'macos-15' && '/Applications/Xcode_26.3.app' || '/Applications/Xcode.app' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
